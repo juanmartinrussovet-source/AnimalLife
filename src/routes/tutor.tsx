@@ -1,0 +1,261 @@
+import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { CalendarClock, ExternalLink, ShieldCheck, TriangleAlert } from "lucide-react";
+import { toast } from "sonner";
+import { z } from "zod";
+import { Page, PanelHeader } from "@/components/brand";
+import { PetPhoto, PetQr, formatMicrochip, usePublicLink } from "@/components/pet-bits";
+import { PetNotFound, RouteError } from "@/components/route-states";
+import { petQuery, petsQuery } from "@/lib/pet-queries";
+import {
+  formatDate,
+  neuteredLabel,
+  rabiesLabel,
+  rabiesStatus,
+  upcomingDueDates,
+} from "@/lib/pet-rules";
+import { setLostMode } from "@/lib/pets.functions";
+
+export const Route = createFileRoute("/tutor")({
+  validateSearch: z.object({ mascota: z.string().optional() }),
+  loaderDeps: ({ search }) => ({ mascota: search.mascota }),
+  loader: async ({ context, deps }) => {
+    const pets = await context.queryClient.ensureQueryData(petsQuery(""));
+    const slug = deps.mascota ?? pets[0]?.slug ?? null;
+    if (slug) await context.queryClient.ensureQueryData(petQuery(slug));
+    return { slug };
+  },
+  head: () => ({
+    meta: [
+      { title: "Panel del tutor | AnimalLife" },
+      {
+        name: "description",
+        content: "Carnet digital de tu mascota, próximas vacunas y modo PERDIDO.",
+      },
+      { property: "og:title", content: "Panel del tutor | AnimalLife" },
+      {
+        property: "og:description",
+        content: "Carnet digital de tu mascota, próximas vacunas y modo PERDIDO.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex" },
+    ],
+  }),
+  component: TutorPanel,
+  errorComponent: RouteError,
+  notFoundComponent: PetNotFound,
+});
+
+function TutorPanel() {
+  const { slug } = Route.useLoaderData();
+  const { data: pets } = useSuspenseQuery(petsQuery(""));
+
+  return (
+    <div className="min-h-screen bg-background">
+      <PanelHeader title="Tutor" back={{ to: "/", label: "Volver al inicio" }} />
+      <Page>
+        {pets.length > 1 ? (
+          <nav className="mb-4 flex gap-2 overflow-x-auto pb-1" aria-label="Mis mascotas">
+            {pets.map((p) => (
+              <Link
+                key={p.id}
+                to="/tutor"
+                search={{ mascota: p.slug }}
+                aria-current={p.slug === slug ? "page" : undefined}
+                className={`inline-flex h-11 shrink-0 items-center rounded-full border px-4 text-sm font-bold ${
+                  p.slug === slug
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "bg-card text-foreground"
+                }`}
+              >
+                {p.name}
+              </Link>
+            ))}
+          </nav>
+        ) : null}
+        {slug ? (
+          <PetCard slug={slug} />
+        ) : (
+          <p className="rounded-2xl border border-dashed p-6 text-center text-muted-foreground">
+            Todavía no hay mascotas registradas. Pedile a tu veterinario que la dé de alta.
+          </p>
+        )}
+      </Page>
+    </div>
+  );
+}
+
+function PetCard({ slug }: { slug: string }) {
+  const { data } = useSuspenseQuery(petQuery(slug));
+  const { pet, records, today } = data;
+  const link = usePublicLink(slug);
+  const queryClient = useQueryClient();
+  const setLost = useServerFn(setLostMode);
+
+  const mutation = useMutation({
+    mutationFn: (input: { slug: string; isLost: boolean }) => setLost({ data: input }),
+    onSuccess: (result, variables) => {
+      if (!result.ok) toast.error(result.error);
+      else
+        toast.success(
+          variables.isLost
+            ? `Modo PERDIDO activado. La chapita de ${pet.name} ya muestra la alerta.`
+            : `Modo PERDIDO desactivado. ¡Qué bueno que ${pet.name} está en casa!`,
+        );
+    },
+    onError: () => toast.error("No se pudo cambiar el estado. Probá de nuevo."),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["pet", slug] }),
+        queryClient.invalidateQueries({ queryKey: ["public-pet", slug] }),
+        queryClient.invalidateQueries({ queryKey: ["pets"] }),
+      ]),
+  });
+
+  const lost = mutation.isPending ? mutation.variables.isLost : pet.is_lost;
+  const upcoming = upcomingDueDates(records, today);
+
+  return (
+    <>
+      <section
+        aria-label={`Carnet digital de ${pet.name}`}
+        className="overflow-hidden rounded-3xl bg-linear-to-br from-primary to-primary-deep text-primary-foreground shadow-xl shadow-primary/25"
+      >
+        <div className="flex items-center justify-between gap-2 px-5 pt-4 text-xs font-bold tracking-wide uppercase opacity-90">
+          <span>Carnet digital</span>
+          <span className="flex items-center gap-1">
+            <ShieldCheck className="size-4" />
+            AnimalLife
+          </span>
+        </div>
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4 px-5 pt-3">
+          <PetPhoto
+            url={pet.photo_url}
+            name={pet.name}
+            priority
+            className="size-24 rounded-2xl border-2 border-primary-foreground/40"
+          />
+          <div className="min-w-0">
+            <h1 className="truncate text-3xl font-extrabold tracking-tight">{pet.name}</h1>
+            <p className="text-sm font-medium opacity-90">
+              {pet.species} · {pet.breed || "Sin raza"}
+            </p>
+            <p className="text-sm font-medium opacity-90">
+              {pet.sex} · {neuteredLabel(pet.sex, pet.neutered)} · {pet.color}
+            </p>
+          </div>
+        </div>
+        <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3 bg-background/10 px-5 py-4">
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold tracking-wide uppercase opacity-80">Microchip</p>
+            <p className="font-mono text-base font-bold">{formatMicrochip(pet.microchip)}</p>
+            <p className="mt-2 text-[11px] font-bold tracking-wide uppercase opacity-80">
+              Vacuna antirrábica
+            </p>
+            <p className="text-sm font-bold">{rabiesLabel(rabiesStatus(records, today))}</p>
+          </div>
+          <PetQr link={link} size={80} />
+        </div>
+      </section>
+
+      {pet.medical_alert ? (
+        <div className="mt-4 rounded-2xl border-2 border-warning-border bg-warning p-3 text-warning-foreground">
+          <p className="flex items-center gap-2 text-xs font-extrabold tracking-wide uppercase">
+            <TriangleAlert className="size-4 shrink-0" />
+            Alerta médica crítica
+          </p>
+          <p className="mt-0.5 text-base font-extrabold">{pet.medical_alert}</p>
+        </div>
+      ) : null}
+
+      <button
+        type="button"
+        role="switch"
+        aria-checked={lost}
+        aria-label="Modo PERDIDO"
+        disabled={mutation.isPending}
+        onClick={() => mutation.mutate({ slug, isLost: !lost })}
+        className={`mt-4 grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-4 rounded-3xl border-2 p-5 text-left transition active:scale-[0.99] ${
+          lost
+            ? "border-destructive bg-destructive text-destructive-foreground"
+            : "border-border bg-card text-foreground"
+        }`}
+      >
+        <span className="min-w-0">
+          <span className="block text-xl font-extrabold">
+            {lost ? "⚠️ Modo PERDIDO activado" : "Modo PERDIDO"}
+          </span>
+          <span className={`mt-1 block text-sm ${lost ? "opacity-95" : "text-muted-foreground"}`}>
+            {lost
+              ? `La chapita de ${pet.name} muestra la alerta roja. Tocá para desactivarla.`
+              : `Si ${pet.name} se pierde, activalo: su chapita mostrará la alerta roja al instante.`}
+          </span>
+        </span>
+        <span
+          aria-hidden="true"
+          className={`flex h-10 w-18 shrink-0 items-center rounded-full p-1 transition-colors ${
+            lost ? "bg-background/30" : "bg-input"
+          }`}
+        >
+          <span
+            className={`size-8 rounded-full bg-background shadow-md transition-transform ${
+              lost ? "translate-x-8" : "translate-x-0"
+            }`}
+          />
+        </span>
+      </button>
+
+      <Link
+        to="/p/$slug"
+        params={{ slug }}
+        className="mt-3 inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl border text-sm font-bold text-primary-deep"
+      >
+        <ExternalLink className="size-4" />
+        Ver cómo se ve la chapita al escanearla
+      </Link>
+
+      <section className="mt-6" aria-labelledby="upcoming-title">
+        <h2
+          id="upcoming-title"
+          className="flex items-center gap-2 text-sm font-extrabold tracking-wide uppercase"
+        >
+          <CalendarClock className="size-4" />
+          Próximas vacunas y vencimientos
+        </h2>
+        {upcoming.length === 0 ? (
+          <p className="mt-3 rounded-2xl border border-dashed p-5 text-center text-sm text-muted-foreground">
+            No hay vencimientos cargados.
+          </p>
+        ) : (
+          <ul className="mt-3 flex flex-col gap-2">
+            {upcoming.map(({ record, due, overdue }) => (
+              <li
+                key={record.id}
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border bg-card p-4"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-base font-extrabold">{record.title}</p>
+                  <p className="text-sm text-muted-foreground">{record.type}</p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <p
+                    className={`text-base font-extrabold ${overdue ? "text-destructive" : "text-primary-deep"}`}
+                  >
+                    {formatDate(due)}
+                  </p>
+                  <p
+                    className={`text-xs font-bold ${overdue ? "text-destructive" : "text-muted-foreground"}`}
+                  >
+                    {overdue ? "Vencida" : "Vence"}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}

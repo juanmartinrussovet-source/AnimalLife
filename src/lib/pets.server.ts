@@ -27,7 +27,7 @@ export async function fetchPets(q: string): Promise<PetRow[]> {
   const search = parsePetSearch(q);
   if (search.kind === "microchip") query = query.like("microchip", `${search.value}%`);
   if (search.kind === "text")
-    query = query.or(`slug.eq.${search.value},name.ilike.%${search.value}%`);
+   query = query.or(`qr_slug.eq.${search.value},name.ilike.%${search.value}%`);
   const { data, error } = await query;
   if (error) throw new Error(error.message);
   return data;
@@ -37,7 +37,7 @@ export async function fetchPetWithRecords(
   slug: string,
 ): Promise<{ pet: PetRow; records: RecordRow[] } | null> {
   const client = db();
-  const { data: pet, error } = await client.from("pets").select("*").eq("slug", slug).maybeSingle();
+  const { data: pet, error } = await client.from("pets").select("*").eq("qr_slug", slug).maybeSingle();
   if (error) throw new Error(error.message);
   if (!pet) return null;
   const { data: records, error: recordsError } = await client

@@ -1,0 +1,119 @@
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
+import { makeSlug, parsePetSearch } from "./pet-rules";
+
+export type PetRow = Database["public"]["Tables"]["pets"]["Row"];
+export type RecordRow = Database["public"]["Tables"]["health_records"]["Row"];
+
+function db() {
+  const key = process.env["SUPABASE_PUBLISHABLE_KEY"]!;
+  return createClient<Database>(process.env["SUPABASE_URL"]!, key, {
+    auth: { storage: undefined, persistSession: false, autoRefreshToken: false },
+    // Opaque sb_ keys aren't JWTs; send only apikey, not the default Authorization bearer.
+    global: {
+      fetch: (input, init) => {
+        const h = new Headers(init?.headers);
+        if (key.startsWith("sb_") && h.get("Authorization") === `Bearer ${key}`)
+          h.delete("Authorization");
+        h.set("apikey", key);
+        return fetch(input, { ...init, headers: h });
+      },
+    },
+  });
+}
+
+export async function fetchPets(q: string): Promise<PetRow[]> {
+  let query = db().from("pets").select("*").order("created_at", { ascending: false }).limit(50);
+  const search = parsePetSearch(q);
+  if (search.kind === "microchip") query = query.like("microchip", `${search.value}%`);
+  if (search.kind === "text")
+    query = query.or(`slug.eq.${search.value},name.ilike.%${search.value}%`);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+export async function fetchPetWithRecords(
+  slug: string,
+): Promise<{ pet: PetRow; records: RecordRow[] } | null> {
+  const client = db();
+  const { data: pet, error } = await client.from("pets").select("*").eq("slug", slug).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!pet) return null;
+  const { data: records, error: recordsError } = await client
+    .from("health_records")
+    .select("*")
+    .eq("pet_id", pet.id)
+    .order("applied_on", { ascending: false })
+    .order("created_at", { ascending: false });
+  if (recordsError) throw new Error(recordsError.message);
+  return { pet, records };
+}
+
+export type NewPet = Pick<
+  PetRow,
+  | "microchip"
+  | "name"
+  | "species"
+  | "breed"
+  | "sex"
+  | "neutered"
+  | "color"
+  | "medical_alert"
+  | "tutor_name"
+  | "tutor_whatsapp"
+>;
+
+export async function insertPet(
+  input: NewPet,
+): Promise<{ ok: true; slug: string } | { ok: false; error: string }> {
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  const suffix = Array.from(bytes, (b) => (b % 36).toString(36)).join("");
+  const slug = makeSlug(input.name, suffix);
+  const { error } = await db()
+    .from("pets")
+    .insert({ ...input, slug });
+  if (error) {
+    if (error.code === "23505")
+      return { ok: false, error: "Ya hay una mascota registrada con ese microchip." };
+    console.error(error);
+    return { ok: false, error: "No se pudo guardar la mascota. Probá de nuevo." };
+  }
+  return { ok: true, slug };
+}
+
+export type NewRecord = Pick<
+  RecordRow,
+  "type" | "title" | "batch" | "applied_on" | "next_due" | "notes" | "vet_name" | "vet_license"
+>;
+
+export async function insertRecord(
+  slug: string,
+  input: NewRecord,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const client = db();
+  const { data: pet } = await client.from("pets").select("id").eq("slug", slug).maybeSingle();
+  if (!pet) return { ok: false, error: "No encontramos esa mascota." };
+  const { error } = await client.from("health_records").insert({ ...input, pet_id: pet.id });
+  if (error) {
+    console.error(error);
+    return { ok: false, error: "No se pudo guardar el registro. Probá de nuevo." };
+  }
+  return { ok: true };
+}
+
+export async function updateLost(
+  slug: string,
+  isLost: boolean,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { data, error } = await db()
+    .from("pets")
+    .update({ is_lost: isLost, lost_since: isLost ? new Date().toISOString() : null })
+    .eq("slug", slug)
+    .select("slug");
+  if (error || data.length === 0) {
+    if (error) console.error(error);
+    return { ok: false, error: "No se pudo cambiar el estado. Probá de nuevo." };
+  }
+  return { ok: true };
+}

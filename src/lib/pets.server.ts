@@ -72,7 +72,7 @@ export async function insertPet(
   const slug = makeSlug(input.name, suffix);
   const { error } = await db()
     .from("pets")
-    .insert({ ...input, slug });
+   .insert({ ...input, qr_slug: slug });
   if (error) {
     if (error.code === "23505")
       return { ok: false, error: "Ya hay una mascota registrada con ese microchip." };

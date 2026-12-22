@@ -109,7 +109,7 @@ export async function updateLost(
   const { data, error } = await db()
     .from("pets")
     .update({ is_lost: isLost, lost_since: isLost ? new Date().toISOString() : null })
-    .eq("slug", slug)
+    .eq("qr_slug", slug)
     .select("slug");
   if (error || data.length === 0) {
     if (error) console.error(error);

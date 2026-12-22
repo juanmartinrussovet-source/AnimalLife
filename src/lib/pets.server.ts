@@ -92,7 +92,7 @@ export async function insertRecord(
   input: NewRecord,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const client = db();
-  const { data: pet } = await client.from("pets").select("id").eq("slug", slug).maybeSingle();
+  const { data: pet } = await client.from("pets").select("id").eq("qr_slug", slug).maybeSingle();
   if (!pet) return { ok: false, error: "No encontramos esa mascota." };
   const { error } = await client.from("health_records").insert({ ...input, pet_id: pet.id });
   if (error) {

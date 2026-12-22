@@ -27,7 +27,7 @@ export async function fetchPets(q: string): Promise<PetRow[]> {
   const search = parsePetSearch(q);
   if (search.kind === "microchip") query = query.like("microchip", `${search.value}%`);
   if (search.kind === "text")
-   query = query.or(`qr_slug.eq.${search.value},name.ilike.%${search.value}%`);
+    query = query.or(`qr_slug.eq.${search.value},name.ilike.%${search.value}%`);
   const { data, error } = await query;
   if (error) throw new Error(error.message);
   return data;
@@ -72,7 +72,7 @@ export async function insertPet(
   const slug = makeSlug(input.name, suffix);
   const { error } = await db()
     .from("pets")
-   .insert({ ...input, qr_slug: slug });
+    .insert({ ...input, qr_slug: slug });
   if (error) {
     if (error.code === "23505")
       return { ok: false, error: "Ya hay una mascota registrada con ese microchip." };
@@ -110,7 +110,7 @@ export async function updateLost(
     .from("pets")
     .update({ is_lost: isLost, lost_since: isLost ? new Date().toISOString() : null })
     .eq("qr_slug", slug)
-    .select("slug");
+    .select("qr_slug");
   if (error || data.length === 0) {
     if (error) console.error(error);
     return { ok: false, error: "No se pudo cambiar el estado. Probá de nuevo." };

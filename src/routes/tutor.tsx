@@ -22,7 +22,7 @@ export const Route = createFileRoute("/tutor")({
   loaderDeps: ({ search }) => ({ mascota: search.mascota }),
   loader: async ({ context, deps }) => {
     const pets = await context.queryClient.ensureQueryData(petsQuery(""));
-    const slug = deps.mascota ?? pets[0]?.slug ?? null;
+    const slug = deps.mascota ?? pets[0]?.qr_slug ?? null;
     if (slug) await context.queryClient.ensureQueryData(petQuery(slug));
     return { slug };
   },
@@ -62,10 +62,10 @@ function TutorPanel() {
               <Link
                 key={p.id}
                 to="/tutor"
-                search={{ mascota: p.slug }}
-                aria-current={p.slug === slug ? "page" : undefined}
+                search={{ mascota: p.qr_slug }}
+                aria-current={p.qr_slug === slug ? "page" : undefined}
                 className={`inline-flex h-11 shrink-0 items-center rounded-full border px-4 text-sm font-bold ${
-                  p.slug === slug
+                  p.qr_slug === slug
                     ? "border-primary bg-primary text-primary-foreground"
                     : "bg-card text-foreground"
                 }`}

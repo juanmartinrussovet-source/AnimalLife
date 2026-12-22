@@ -108,7 +108,7 @@ function VetPanel() {
               <li key={pet.id}>
                 <Link
                   to="/vet/$slug"
-                  params={{ slug: pet.slug }}
+                  params={{ slug: pet.qr_slug }}
                   className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border bg-card p-3 transition hover:border-primary active:scale-[0.99]"
                 >
                   <PetPhoto url={pet.photo_url} name={pet.name} className="size-14 rounded-xl" />
@@ -172,7 +172,7 @@ function NewPetSheet({
       await queryClient.invalidateQueries({ queryKey: ["pets"] });
       toast.success("Mascota registrada. Ya tiene su enlace QR.");
       onOpenChange(false);
-      void navigate({ to: "/vet/$slug", params: { slug: result.slug } });
+      void navigate({ to: "/vet/$slug", params: { slug: result.qr_slug } });
     },
     onError: () => toast.error("No se pudo guardar la mascota. Probá de nuevo."),
   });

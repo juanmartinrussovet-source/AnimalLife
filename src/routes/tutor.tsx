@@ -249,3 +249,13 @@ function PetCard({ slug }: { slug: string }) {
                     className={`text-xs font-bold ${overdue ? "text-destructive" : "text-muted-foreground"}`}
                   >
                     {overdue ? "Vencida" : "Vence"}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}

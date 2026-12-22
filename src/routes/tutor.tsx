@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+uery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { CalendarClock, ExternalLink, ShieldCheck, TriangleAlert } from "lucide-react";
@@ -249,13 +249,3 @@ function PetCard({ slug }: { slug: string }) {
                     className={`text-xs font-bold ${overdue ? "text-destructive" : "text-muted-foreground"}`}
                   >
                     {overdue ? "Vencida" : "Vence"}
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </>
-  );
-}

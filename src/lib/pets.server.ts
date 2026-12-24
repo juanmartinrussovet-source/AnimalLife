@@ -97,7 +97,7 @@ export async function insertRecord(
   const { error } = await client.from("health_records").insert({ ...input, pet_id: pet.id });
   if (error) {
     console.error(error);
-    return { ok: false, error: "No se pudo guardar el registro. Probá de nuevo." };
+    return { ok: false, error: `Error: ${error.message} (${error.code})` };
   }
   return { ok: true };
 }

@@ -93,6 +93,30 @@ export type NewRecord = {
   vet_license?: string;
 };
 
+const RECORD_TYPE_MAP: Record<string, "vaccine" | "deworming" | "surgery" | "consultation" | "travel_cert"> = {
+  vaccine: "vaccine",
+  vacuna: "vaccine",
+  vacunas: "vaccine",
+  deworming: "deworming",
+  desparasitacion: "deworming",
+  desparasitación: "deworming",
+  antiparasitario: "deworming",
+  surgery: "surgery",
+  cirugia: "surgery",
+  cirugía: "surgery",
+  consultation: "consultation",
+  consulta: "consultation",
+  control: "consultation",
+  travel_cert: "travel_cert",
+  certificado: "travel_cert",
+  certificado_viaje: "travel_cert",
+};
+
+function mapRecordType(rawType: string) {
+  const normalized = rawType.trim().toLowerCase();
+  return RECORD_TYPE_MAP[normalized] ?? "consultation";
+}
+
 export async function insertRecord(
   slug: string,
   input: NewRecord,
@@ -103,7 +127,7 @@ export async function insertRecord(
 
   const payload = {
     pet_id: pet.id,
-    record_type: input.type,
+    record_type: mapRecordType(input.type),
     title: input.title,
     product_batch: input.batch,
     administered_at: input.applied_on,

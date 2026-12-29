@@ -44,7 +44,7 @@ export async function fetchPetWithRecords(
     .from("health_records")
     .select("*")
     .eq("pet_id", pet.id)
-    .order("applied_on", { ascending: false })
+    .order("administered_at", { ascending: false })
     .order("created_at", { ascending: false });
   if (recordsError) throw new Error(recordsError.message);
   return { pet, records };
@@ -82,10 +82,16 @@ export async function insertPet(
   return { ok: true, slug };
 }
 
-export type NewRecord = Pick<
-  RecordRow,
-  "type" | "title" | "batch" | "applied_on" | "next_due" | "notes" | "vet_name" | "vet_license"
->;
+export type NewRecord = {
+  type: string;
+  title: string;
+  batch: string | null;
+  applied_on: string;
+  next_due: string | null;
+  notes?: string | null;
+  vet_name?: string;
+  vet_license?: string;
+};
 
 export async function insertRecord(
   slug: string,
@@ -94,7 +100,19 @@ export async function insertRecord(
   const client = db();
   const { data: pet } = await client.from("pets").select("id").eq("qr_slug", slug).maybeSingle();
   if (!pet) return { ok: false, error: "No encontramos esa mascota." };
-  const { error } = await client.from("health_records").insert({ ...input, pet_id: pet.id });
+
+  const payload = {
+    pet_id: pet.id,
+    record_type: input.type,
+    title: input.title,
+    product_batch: input.batch,
+    administered_at: input.applied_on,
+    next_due_date: input.next_due,
+  };
+
+  const { error } = await client
+    .from("health_records")
+    .insert(payload as never);
   if (error) {
     console.error(error);
     return { ok: false, error: `Error: ${error.message} (${error.code})` };

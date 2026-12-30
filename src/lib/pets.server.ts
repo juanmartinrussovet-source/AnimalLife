@@ -82,6 +82,8 @@ export async function insertPet(
   return { ok: true, slug };
 }
 
+export type RecordTypeDb = "vaccine" | "deworming" | "surgery" | "consultation" | "travel_cert";
+
 export type NewRecord = {
   type: string;
   title: string;
@@ -91,9 +93,22 @@ export type NewRecord = {
   notes?: string | null;
   vet_name?: string;
   vet_license?: string;
+  clinic_name?: string | null;
 };
 
-const RECORD_TYPE_MAP: Record<string, "vaccine" | "deworming" | "surgery" | "consultation" | "travel_cert"> = {
+type HealthRecordInsert = {
+  pet_id: string;
+  record_type: RecordTypeDb;
+  title: string;
+  product_batch: string | null;
+  administered_at: string;
+  next_due_date: string | null;
+  notes: string | null;
+  vet_name: string | null;
+  clinic_name: string | null;
+};
+
+const RECORD_TYPE_MAP: Record<string, RecordTypeDb> = {
   vaccine: "vaccine",
   vacuna: "vaccine",
   vacunas: "vaccine",
@@ -112,7 +127,7 @@ const RECORD_TYPE_MAP: Record<string, "vaccine" | "deworming" | "surgery" | "con
   certificado_viaje: "travel_cert",
 };
 
-function mapRecordType(rawType: string) {
+function mapRecordType(rawType: string): RecordTypeDb {
   const normalized = rawType.trim().toLowerCase();
   return RECORD_TYPE_MAP[normalized] ?? "consultation";
 }
@@ -125,18 +140,27 @@ export async function insertRecord(
   const { data: pet } = await client.from("pets").select("id").eq("qr_slug", slug).maybeSingle();
   if (!pet) return { ok: false, error: "No encontramos esa mascota." };
 
-  const payload = {
+  const cleanVetName = input.vet_name?.trim() || null;
+  const cleanLicense = input.vet_license?.trim() || null;
+  const vetDisplay =
+    cleanVetName && cleanLicense
+      ? `${cleanVetName} (MP ${cleanLicense})`
+      : cleanVetName ?? (cleanLicense ? `MP ${cleanLicense}` : null);
+
+  const payload: HealthRecordInsert = {
     pet_id: pet.id,
     record_type: mapRecordType(input.type),
     title: input.title,
     product_batch: input.batch,
     administered_at: input.applied_on,
     next_due_date: input.next_due,
+    notes: input.notes?.trim() ? input.notes.trim() : null,
+    vet_name: vetDisplay,
+    clinic_name: input.clinic_name?.trim() ? input.clinic_name.trim() : null,
   };
 
-  const { error } = await client
-    .from("health_records")
-    .insert(payload as never);
+  // Mantiene compatibilidad hasta regenerar src/integrations/supabase/types.ts desde Supabase.
+  const { error } = await client.from("health_records").insert(payload as never);
   if (error) {
     console.error(error);
     return { ok: false, error: `Error: ${error.message} (${error.code})` };

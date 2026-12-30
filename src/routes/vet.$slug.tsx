@@ -237,6 +237,22 @@ function PetFile() {
 
 const SIGNATURE_KEY = "animallife.vet-signature";
 
+function addOneYearIso(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!match) return "";
+  const year = Number(match[1]) + 1;
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  // Evita fechas inválidas en años bisiestos (29/02 -> 28/02).
+  const lastDayOfMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const safeDay = Math.min(day, lastDayOfMonth);
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(safeDay).padStart(2, "0")}`;
+}
+
+function isVaccineType(type: string): boolean {
+  return type.trim().toLowerCase().startsWith("vacun");
+}
+
 function NewRecordSheet({
   slug,
   petName,
@@ -255,18 +271,46 @@ function NewRecordSheet({
   const [vetName, setVetName] = useState("");
   const [vetLicense, setVetLicense] = useState("");
 
-  // Remember who signs on this device, so the vet types it once.
+  const [recordType, setRecordType] = useState<string>(RECORD_TYPES[0] ?? "Vacuna");
+  const [appliedOn, setAppliedOn] = useState(today);
+  const [nextDue, setNextDue] = useState(() =>
+    isVaccineType(RECORD_TYPES[0] ?? "Vacuna") ? addOneYearIso(today) : "",
+  );
+  const [nextDueTouched, setNextDueTouched] = useState(false);
+
+  // Carga la firma guardada (nombre y matrícula) cada vez que se abre el formulario.
   useEffect(() => {
+    if (!open) return;
+    const defaultType = RECORD_TYPES[0] ?? "Vacuna";
+    setRecordType(defaultType);
+    setAppliedOn(today);
+    setNextDueTouched(false);
+    setNextDue(isVaccineType(defaultType) ? addOneYearIso(today) : "");
+
     try {
       const saved: unknown = JSON.parse(localStorage.getItem(SIGNATURE_KEY) ?? "null");
-      if (saved && typeof saved === "object" && "name" in saved && "license" in saved) {
-        setVetName(String(saved.name));
-        setVetLicense(String(saved.license));
+      if (saved && typeof saved === "object") {
+        if ("name" in saved && saved.name) setVetName(String(saved.name));
+        if ("license" in saved && saved.license) setVetLicense(String(saved.license));
       }
     } catch {
-      // Nothing saved yet.
+      // Nada guardado todavía o modo privado.
     }
-  }, []);
+  }, [open, today]);
+
+  function handleTypeChange(nextType: string) {
+    setRecordType(nextType);
+    if (!nextDueTouched) {
+      setNextDue(isVaccineType(nextType) ? addOneYearIso(appliedOn) : "");
+    }
+  }
+
+  function handleAppliedOnChange(nextDate: string) {
+    setAppliedOn(nextDate);
+    if (isVaccineType(recordType) && !nextDueTouched) {
+      setNextDue(addOneYearIso(nextDate));
+    }
+  }
 
   const mutation = useMutation({
     mutationFn: add,
@@ -275,10 +319,15 @@ function NewRecordSheet({
         toast.error(result.error);
         return;
       }
+      const cleanName = vetName.trim();
+      const cleanLicense = vetLicense.trim();
       try {
-        localStorage.setItem(SIGNATURE_KEY, JSON.stringify({ name: vetName, license: vetLicense }));
+        localStorage.setItem(
+          SIGNATURE_KEY,
+          JSON.stringify({ name: cleanName, license: cleanLicense }),
+        );
       } catch {
-        // Private mode: the signature just isn't remembered.
+        // Modo privado: simplemente no se recuerda la firma.
       }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["pet", slug] }),
@@ -296,11 +345,11 @@ function NewRecordSheet({
     mutation.mutate({
       data: {
         slug,
-        type: formText(form, "type"),
+        type: recordType,
         title: formText(form, "title"),
         batch: formText(form, "batch"),
-        applied_on: formText(form, "applied_on"),
-        next_due: formText(form, "next_due") || null,
+        applied_on: appliedOn,
+        next_due: nextDue || null,
         notes: formText(form, "notes"),
         vet_name: vetName.trim(),
         vet_license: vetLicense.trim(),
@@ -320,7 +369,13 @@ function NewRecordSheet({
           </SheetHeader>
 
           <FormField label="Tipo">
-            <select name="type" required className="field">
+            <select
+              name="type"
+              required
+              value={recordType}
+              onChange={(e) => handleTypeChange(e.target.value)}
+              className="field"
+            >
               {RECORD_TYPES.map((t) => (
                 <option key={t}>{t}</option>
               ))}
@@ -338,12 +393,22 @@ function NewRecordSheet({
                 name="applied_on"
                 type="date"
                 required
-                defaultValue={today}
+                value={appliedOn}
+                onChange={(e) => handleAppliedOnChange(e.target.value)}
                 className="field"
               />
             </FormField>
             <FormField label="Próximo vencimiento">
-              <input name="next_due" type="date" className="field" />
+              <input
+                name="next_due"
+                type="date"
+                value={nextDue}
+                onChange={(e) => {
+                  setNextDueTouched(true);
+                  setNextDue(e.target.value);
+                }}
+                className="field"
+              />
             </FormField>
           </div>
           <FormField label="Notas">
@@ -369,7 +434,7 @@ function NewRecordSheet({
                   onChange={(e) => setVetLicense(e.target.value)}
                   required
                   maxLength={40}
-                  autoComplete="off"
+                  autoComplete="on"
                   className="field"
                 />
               </FormField>

@@ -19,6 +19,14 @@ import { petQuery } from "@/lib/pet-queries";
 import { RECORD_TYPES, formatDate, formatWhatsapp, neuteredLabel } from "@/lib/pet-rules";
 import { addHealthRecord } from "@/lib/pets.functions";
 
+const RECORD_TYPE_LABELS: Record<string, string> = {
+  vaccine: "Vacuna",
+  deworming: "Desparasitación",
+  surgery: "Cirugía",
+  consultation: "Consulta",
+  travel_cert: "Certificado de viaje",
+};
+
 export const Route = createFileRoute("/vet/$slug")({
   loader: ({ context, params }) => context.queryClient.ensureQueryData(petQuery(params.slug)),
   head: ({ loaderData }) => {
@@ -150,34 +158,56 @@ function PetFile() {
             </p>
           ) : (
             <ul className="mt-3 flex flex-col gap-2">
-              {records.map((r) => (
-                <li key={r.id} className="rounded-2xl border bg-card p-4">
-                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
-                    <div className="min-w-0">
-                      <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-extrabold text-primary-deep">
-                        {r.type}
-                      </span>
-                      <p className="mt-1.5 text-base font-extrabold break-words">{r.title}</p>
+              {records.map((r) => {
+                const rec = r as typeof r & {
+                  record_type?: string | null;
+                  product_batch?: string | null;
+                  administered_at?: string | null;
+                  next_due_date?: string | null;
+                  clinic_name?: string | null;
+                };
+                const rawType = rec.record_type ?? rec.type ?? "";
+                const displayType = RECORD_TYPE_LABELS[rawType] ?? rawType;
+                const appliedDate = rec.administered_at ?? rec.applied_on ?? "";
+                const batchValue = rec.product_batch ?? rec.batch ?? null;
+                const nextDueDate = rec.next_due_date ?? rec.next_due ?? null;
+
+                return (
+                  <li key={r.id} className="rounded-2xl border bg-card p-4">
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
+                      <div className="min-w-0">
+                        <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-extrabold text-primary-deep">
+                          {displayType}
+                        </span>
+                        <p className="mt-1.5 text-base font-extrabold break-words">{r.title}</p>
+                      </div>
+                      <p className="shrink-0 text-sm font-bold">
+                        {appliedDate ? formatDate(appliedDate) : "—"}
+                      </p>
                     </div>
-                    <p className="shrink-0 text-sm font-bold">{formatDate(r.applied_on)}</p>
-                  </div>
-                  {r.batch ? (
-                    <p className="mt-1 text-sm text-muted-foreground">Lote/Marca: {r.batch}</p>
-                  ) : null}
-                  {r.next_due ? (
-                    <p
-                      className={`mt-1 text-sm font-bold ${r.next_due < today ? "text-destructive" : "text-primary-deep"}`}
-                    >
-                      Próximo vencimiento: {formatDate(r.next_due)}
-                    </p>
-                  ) : null}
-                  {r.notes ? <p className="mt-1 text-sm break-words">{r.notes}</p> : null}
-                  <p className="mt-2 border-t pt-2 text-xs text-muted-foreground">
-                    Firmado por <span className="font-bold text-foreground">{r.vet_name}</span> ·{" "}
-                    {r.vet_license}
-                  </p>
-                </li>
-              ))}
+                    {batchValue ? (
+                      <p className="mt-1 text-sm text-muted-foreground">Lote/Marca: {batchValue}</p>
+                    ) : null}
+                    {nextDueDate ? (
+                      <p
+                        className={`mt-1 text-sm font-bold ${nextDueDate < today ? "text-destructive" : "text-primary-deep"}`}
+                      >
+                        Próximo vencimiento: {formatDate(nextDueDate)}
+                      </p>
+                    ) : null}
+                    {r.notes ? <p className="mt-1 text-sm break-words">{r.notes}</p> : null}
+                    {r.vet_name || rec.clinic_name ? (
+                      <p className="mt-2 border-t pt-2 text-xs text-muted-foreground">
+                        Firmado por{" "}
+                        <span className="font-bold text-foreground">
+                          {r.vet_name ?? "Veterinario/a"}
+                        </span>
+                        {rec.clinic_name ? ` · ${rec.clinic_name}` : ""}
+                      </p>
+                    ) : null}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>

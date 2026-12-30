@@ -17,6 +17,7 @@ import {
   insertPet,
   insertRecord,
   updateLost,
+  updatePetPhoto,
   updateRecord,
 } from "./pets.server";
 
@@ -30,6 +31,13 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida");
 
 const listPetsInput = z.object({ q: z.string().max(200).default("") });
 const setLostModeInput = slugInput.extend({ isLost: z.boolean() });
+const updatePetPhotoInput = slugInput.extend({
+  photoUrl: z
+    .string()
+    .trim()
+    .url("URL de foto inválida")
+    .refine((v) => v.startsWith("https://"), "La foto debe usar HTTPS"),
+});
 
 export const listPets = createServerFn({ method: "GET" }).handler(async (ctx: unknown) => {
   const raw =
@@ -163,4 +171,14 @@ export const setLostMode = createServerFn({ method: "POST" }).handler(async (ctx
       : ctx;
   const data = setLostModeInput.parse(raw);
   return updateLost(data.slug, data.isLost);
+});
+
+export const updatePetPhotoFn = createServerFn({ method: "POST" }).handler(async (ctx: unknown) => {
+  const raw =
+    ctx && typeof ctx === "object" && "data" in ctx
+      ? (ctx as { data?: unknown }).data
+      : ctx;
+  const parsed = updatePetPhotoInput.safeParse(raw);
+  if (!parsed.success) return { ok: false as const, error: firstIssue(parsed.error) };
+  return updatePetPhoto(parsed.data.slug, parsed.data.photoUrl);
 });

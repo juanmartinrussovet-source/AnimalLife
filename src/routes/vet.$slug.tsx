@@ -4,8 +4,10 @@ import { useServerFn } from "@tanstack/react-start";
 import {
   Copy,
   ExternalLink,
+  FileText,
   Pencil,
   Plus,
+  Printer,
   Trash2,
   TriangleAlert,
 } from "lucide-react";
@@ -174,6 +176,7 @@ function PetFile() {
 
   const [activeTab, setActiveTab] = useState<FilterTab>("all");
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [certOpen, setCertOpen] = useState(false);
   const [editing, setEditing] = useState<EditableRecord | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -259,245 +262,268 @@ function PetFile() {
       : normalizedRecords.filter((item) => item.category === activeTab);
 
   return (
-    <div className="min-h-screen bg-background">
-      <PanelHeader title="Ficha" back={{ to: "/vet", label: "Volver al buscador" }} />
-      <Page withBar>
-        {pet.is_lost ? (
-          <p className="mb-3 rounded-xl bg-destructive px-4 py-2.5 text-center text-sm font-extrabold text-destructive-foreground">
-            ⚠️ Reportada como PERDIDA por su tutor
-          </p>
-        ) : null}
+    <div className="min-h-screen bg-background print:bg-white">
+      <div className="print:hidden">
+        <PanelHeader title="Ficha" back={{ to: "/vet", label: "Volver al buscador" }} />
+      </div>
 
-        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4">
-          <PetPhoto url={pet.photo_url} name={pet.name} priority className="size-24 rounded-2xl" />
-          <div className="min-w-0">
-            <h1 className="truncate text-3xl font-extrabold tracking-tight">{pet.name}</h1>
-            <p className="text-sm text-muted-foreground">Microchip</p>
-            <p className="font-mono text-sm font-bold break-all">
-              {formatMicrochip(pet.microchip)}
+      <div className="print:hidden">
+        <Page withBar>
+          {pet.is_lost ? (
+            <p className="mb-3 rounded-xl bg-destructive px-4 py-2.5 text-center text-sm font-extrabold text-destructive-foreground">
+              ⚠️ Reportada como PERDIDA por su tutor
             </p>
-          </div>
-        </div>
+          ) : null}
 
-        {pet.medical_alert ? (
-          <div className="mt-4 rounded-2xl border-2 border-warning-border bg-warning p-3 text-warning-foreground">
-            <p className="flex items-center gap-2 text-xs font-extrabold tracking-wide uppercase">
-              <TriangleAlert className="size-4 shrink-0" />
-              Alerta médica crítica
-            </p>
-            <p className="mt-0.5 text-base font-extrabold">{pet.medical_alert}</p>
-          </div>
-        ) : null}
-
-        <dl className="mt-4 grid grid-cols-2 gap-2">
-          <Fact label="Especie" value={pet.species} />
-          <Fact label="Raza" value={pet.breed} />
-          <Fact label="Sexo" value={pet.sex} />
-          <Fact label="Castración" value={neuteredLabel(pet.sex, pet.neutered)} />
-          <Fact label="Color" value={pet.color} />
-          <Fact label="Tutor" value={pet.tutor_name} />
-          <div className="col-span-2">
-            <Fact label="WhatsApp del tutor" value={formatWhatsapp(pet.tutor_whatsapp)} />
-          </div>
-        </dl>
-
-        <section className="mt-6 rounded-2xl border p-4" aria-labelledby="qr-title">
-          <h2 id="qr-title" className="text-sm font-extrabold tracking-wide uppercase">
-            Enlace QR de la chapita
-          </h2>
-          <div className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4">
-            <PetQr link={link} size={112} />
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4">
+            <PetPhoto url={pet.photo_url} name={pet.name} priority className="size-24 rounded-2xl" />
             <div className="min-w-0">
-              <p className="text-xs break-all text-muted-foreground">{link ?? `/p/${slug}`}</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={copyLink}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-primary-soft px-3 text-sm font-bold text-primary-deep"
-                >
-                  <Copy className="size-4" />
-                  Copiar
-                </button>
-                <Link
-                  to="/p/$slug"
-                  params={{ slug }}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-sm font-bold text-primary-deep"
-                >
-                  <ExternalLink className="size-4" />
-                  Ver vista pública
-                </Link>
-              </div>
+              <h1 className="truncate text-3xl font-extrabold tracking-tight">{pet.name}</h1>
+              <p className="text-sm text-muted-foreground">Microchip</p>
+              <p className="font-mono text-sm font-bold break-all">
+                {formatMicrochip(pet.microchip)}
+              </p>
             </div>
           </div>
-        </section>
 
-        <section className="mt-6" aria-labelledby="records-title">
-          <h2 id="records-title" className="text-sm font-extrabold tracking-wide uppercase">
-            Historial clínico
-          </h2>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Podés filtrar por categoría, editar o borrar registros desde el perfil veterinario.
-          </p>
-
-          {records.length > 0 ? (
-            <div
-              className="mt-3 flex gap-1.5 overflow-x-auto pb-1"
-              role="tablist"
-              aria-label="Filtrar historial por categoría"
-            >
-              {FILTER_TABS.map((tab) => {
-                const count = counts[tab.key];
-                const isActive = activeTab === tab.key;
-                if (tab.key !== "all" && count === 0) return null;
-                return (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    onClick={() => setActiveTab(tab.key)}
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-extrabold transition-colors ${
-                      isActive
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-card text-muted-foreground"
-                    }`}
-                  >
-                    <span>{tab.label}</span>
-                    <span
-                      className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none ${
-                        isActive ? "bg-primary-foreground/20 text-primary-foreground" : "bg-muted text-foreground"
-                      }`}
-                    >
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
+          {pet.medical_alert ? (
+            <div className="mt-4 rounded-2xl border-2 border-warning-border bg-warning p-3 text-warning-foreground">
+              <p className="flex items-center gap-2 text-xs font-extrabold tracking-wide uppercase">
+                <TriangleAlert className="size-4 shrink-0" />
+                Alerta médica crítica
+              </p>
+              <p className="mt-0.5 text-base font-extrabold">{pet.medical_alert}</p>
             </div>
           ) : null}
 
-          {records.length === 0 ? (
-            <p className="mt-3 rounded-2xl border border-dashed p-5 text-center text-sm text-muted-foreground">
-              Todavía no hay registros. Cargá el primero con el botón de abajo.
-            </p>
-          ) : visibleRecords.length === 0 ? (
-            <p className="mt-3 rounded-2xl border border-dashed p-5 text-center text-sm text-muted-foreground">
-              No hay registros en esta categoría.
-            </p>
-          ) : (
-            <ul className="mt-3 flex flex-col gap-2">
-              {visibleRecords.map(({ r, rec, rawType }) => {
-                const displayType = RECORD_TYPE_LABELS[rawType] ?? rawType;
-                const appliedDate = rec.administered_at ?? rec.applied_on ?? "";
-                const batchValue = rec.product_batch ?? rec.batch ?? null;
-                const nextDueDate = rec.next_due_date ?? rec.next_due ?? null;
-                const parsedVet = parseVetSignature(r.vet_name);
-                const isDeleting = deletingId === r.id && deleteMutation.isPending;
-                const labels = getDateLabels(rawType);
+          <dl className="mt-4 grid grid-cols-2 gap-2">
+            <Fact label="Especie" value={pet.species} />
+            <Fact label="Raza" value={pet.breed} />
+            <Fact label="Sexo" value={pet.sex} />
+            <Fact label="Castración" value={neuteredLabel(pet.sex, pet.neutered)} />
+            <Fact label="Color" value={pet.color} />
+            <Fact label="Tutor" value={pet.tutor_name} />
+            <div className="col-span-2">
+              <Fact label="WhatsApp del tutor" value={formatWhatsapp(pet.tutor_whatsapp)} />
+            </div>
+          </dl>
 
-                return (
-                  <li key={r.id} className="rounded-2xl border bg-card p-4">
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
-                      <div className="min-w-0">
-                        <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-extrabold text-primary-deep">
-                          {displayType}
-                        </span>
-                        <p className="mt-1.5 text-base font-extrabold break-words">{r.title}</p>
-                      </div>
-                      <p className="shrink-0 text-sm font-bold">
-                        {appliedDate ? formatDate(appliedDate) : "—"}
-                      </p>
-                    </div>
-                    {batchValue ? (
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        {labels.batchLabel.replace(" (opcional)", "")}: {batchValue}
-                      </p>
-                    ) : null}
-                    {nextDueDate ? (
-                      <p
-                        className={`mt-1 text-sm font-bold ${nextDueDate < today ? "text-destructive" : "text-primary-deep"}`}
+          <section className="mt-6 rounded-2xl border p-4" aria-labelledby="qr-title">
+            <h2 id="qr-title" className="text-sm font-extrabold tracking-wide uppercase">
+              Enlace QR de la chapita
+            </h2>
+            <div className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4">
+              <PetQr link={link} size={112} />
+              <div className="min-w-0">
+                <p className="text-xs break-all text-muted-foreground">{link ?? `/p/${slug}`}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={copyLink}
+                    className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-primary-soft px-3 text-sm font-bold text-primary-deep"
+                  >
+                    <Copy className="size-4" />
+                    Copiar
+                  </button>
+                  <Link
+                    to="/p/$slug"
+                    params={{ slug }}
+                    className="inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-sm font-bold text-primary-deep"
+                  >
+                    <ExternalLink className="size-4" />
+                    Ver vista pública
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setCertOpen(true)}
+                    className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-primary/30 bg-card px-3 text-sm font-bold text-primary-deep"
+                  >
+                    <FileText className="size-4" />
+                    Emitir certificado
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="mt-6" aria-labelledby="records-title">
+            <h2 id="records-title" className="text-sm font-extrabold tracking-wide uppercase">
+              Historial clínico
+            </h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Podés filtrar por categoría, editar o borrar registros desde el perfil veterinario.
+            </p>
+
+            {records.length > 0 ? (
+              <div
+                className="mt-3 flex gap-1.5 overflow-x-auto pb-1"
+                role="tablist"
+                aria-label="Filtrar historial por categoría"
+              >
+                {FILTER_TABS.map((tab) => {
+                  const count = counts[tab.key];
+                  const isActive = activeTab === tab.key;
+                  if (tab.key !== "all" && count === 0) return null;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => setActiveTab(tab.key)}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-extrabold transition-colors ${
+                        isActive
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-card text-muted-foreground"
+                      }`}
+                    >
+                      <span>{tab.label}</span>
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none ${
+                          isActive
+                            ? "bg-primary-foreground/20 text-primary-foreground"
+                            : "bg-muted text-foreground"
+                        }`}
                       >
-                        {labels.nextCardLabel}: {formatDate(nextDueDate)}
-                      </p>
-                    ) : null}
-                    {r.notes ? <p className="mt-1 text-sm break-words">{r.notes}</p> : null}
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
 
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-2.5">
-                      <p className="text-xs text-muted-foreground">
-                        {r.vet_name || rec.clinic_name ? (
-                          <>
-                            Firmado por{" "}
-                            <span className="font-bold text-foreground">
-                              {r.vet_name ?? "Veterinario/a"}
-                            </span>
-                            {rec.clinic_name ? ` · ${rec.clinic_name}` : ""}
-                          </>
-                        ) : (
-                          "Sin firma registrada"
-                        )}
-                      </p>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openEdit({
-                              id: r.id,
-                              typeLabel: resolveRecordTypeOption(rawType),
-                              title: r.title ?? "",
-                              batch: batchValue ?? "",
-                              applied_on: appliedDate,
-                              next_due: nextDueDate ?? "",
-                              notes: r.notes ?? "",
-                              vet_name: parsedVet.name,
-                              vet_license: parsedVet.license,
-                            })
-                          }
-                          disabled={isDeleting}
-                          className="inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-bold text-primary-deep"
-                        >
-                          <Pencil className="size-3.5" />
-                          Editar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => confirmDelete(r.id, r.title ?? "este registro")}
-                          disabled={isDeleting}
-                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-destructive/30 px-2.5 text-xs font-bold text-destructive"
-                        >
-                          <Trash2 className="size-3.5" />
-                          {isDeleting ? "Borrando…" : "Borrar"}
-                        </button>
+            {records.length === 0 ? (
+              <p className="mt-3 rounded-2xl border border-dashed p-5 text-center text-sm text-muted-foreground">
+                Todavía no hay registros. Cargá el primero con el botón de abajo.
+              </p>
+            ) : visibleRecords.length === 0 ? (
+              <p className="mt-3 rounded-2xl border border-dashed p-5 text-center text-sm text-muted-foreground">
+                No hay registros en esta categoría.
+              </p>
+            ) : (
+              <ul className="mt-3 flex flex-col gap-2">
+                {visibleRecords.map(({ r, rec, rawType }) => {
+                  const displayType = RECORD_TYPE_LABELS[rawType] ?? rawType;
+                  const appliedDate = rec.administered_at ?? rec.applied_on ?? "";
+                  const batchValue = rec.product_batch ?? rec.batch ?? null;
+                  const nextDueDate = rec.next_due_date ?? rec.next_due ?? null;
+                  const parsedVet = parseVetSignature(r.vet_name);
+                  const isDeleting = deletingId === r.id && deleteMutation.isPending;
+                  const labels = getDateLabels(rawType);
+
+                  return (
+                    <li key={r.id} className="rounded-2xl border bg-card p-4">
+                      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
+                        <div className="min-w-0">
+                          <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-extrabold text-primary-deep">
+                            {displayType}
+                          </span>
+                          <p className="mt-1.5 text-base font-extrabold break-words">{r.title}</p>
+                        </div>
+                        <p className="shrink-0 text-sm font-bold">
+                          {appliedDate ? formatDate(appliedDate) : "—"}
+                        </p>
                       </div>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-      </Page>
+                      {batchValue ? (
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          {labels.batchLabel.replace(" (opcional)", "")}: {batchValue}
+                        </p>
+                      ) : null}
+                      {nextDueDate ? (
+                        <p
+                          className={`mt-1 text-sm font-bold ${nextDueDate < today ? "text-destructive" : "text-primary-deep"}`}
+                        >
+                          {labels.nextCardLabel}: {formatDate(nextDueDate)}
+                        </p>
+                      ) : null}
+                      {r.notes ? <p className="mt-1 text-sm break-words">{r.notes}</p> : null}
 
-      <BottomBar>
-        <button
-          type="button"
-          onClick={openNew}
-          className="btn-big bg-primary text-primary-foreground shadow-lg shadow-primary/30"
-        >
-          <Plus className="size-6 shrink-0" />
-          Nuevo Registro Sanitario
-        </button>
-      </BottomBar>
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-2.5">
+                        <p className="text-xs text-muted-foreground">
+                          {r.vet_name || rec.clinic_name ? (
+                            <>
+                              Firmado por{" "}
+                              <span className="font-bold text-foreground">
+                                {r.vet_name ?? "Veterinario/a"}
+                              </span>
+                              {rec.clinic_name ? ` · ${rec.clinic_name}` : ""}
+                            </>
+                          ) : (
+                            "Sin firma registrada"
+                          )}
+                        </p>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openEdit({
+                                id: r.id,
+                                typeLabel: resolveRecordTypeOption(rawType),
+                                title: r.title ?? "",
+                                batch: batchValue ?? "",
+                                applied_on: appliedDate,
+                                next_due: nextDueDate ?? "",
+                                notes: r.notes ?? "",
+                                vet_name: parsedVet.name,
+                                vet_license: parsedVet.license,
+                              })
+                            }
+                            disabled={isDeleting}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-bold text-primary-deep"
+                          >
+                            <Pencil className="size-3.5" />
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => confirmDelete(r.id, r.title ?? "este registro")}
+                            disabled={isDeleting}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-destructive/30 px-2.5 text-xs font-bold text-destructive"
+                          >
+                            <Trash2 className="size-3.5" />
+                            {isDeleting ? "Borrando…" : "Borrar"}
+                          </button>
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        </Page>
 
-      <RecordSheet
-        slug={slug}
-        petName={pet.name}
+        <BottomBar>
+          <button
+            type="button"
+            onClick={openNew}
+            className="btn-big bg-primary text-primary-foreground shadow-lg shadow-primary/30"
+          >
+            <Plus className="size-6 shrink-0" />
+            Nuevo Registro Sanitario
+          </button>
+        </BottomBar>
+
+        <RecordSheet
+          slug={slug}
+          petName={pet.name}
+          today={today}
+          open={sheetOpen}
+          editing={editing}
+          onOpenChange={(nextOpen) => {
+            setSheetOpen(nextOpen);
+            if (!nextOpen) setEditing(null);
+          }}
+        />
+      </div>
+
+      <CertificateSheet
+        open={certOpen}
+        onOpenChange={setCertOpen}
         today={today}
-        open={sheetOpen}
-        editing={editing}
-        onOpenChange={(nextOpen) => {
-          setSheetOpen(nextOpen);
-          if (!nextOpen) setEditing(null);
-        }}
+        slug={slug}
+        pet={pet}
       />
     </div>
   );
@@ -511,7 +537,6 @@ function addOneYearIso(isoDate: string): string {
   const year = Number(match[1]) + 1;
   const month = Number(match[2]);
   const day = Number(match[3]);
-  // Evita fechas inválidas en años bisiestos (29/02 -> 28/02).
   const lastDayOfMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const safeDay = Math.min(day, lastDayOfMonth);
   return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(safeDay).padStart(2, "0")}`;
@@ -772,6 +797,342 @@ function RecordSheet({
                 : "Guardar y firmar"}
           </button>
         </form>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+type CertKind = "health_travel" | "deworming" | "microchip";
+
+function CertificateSheet({
+  open,
+  onOpenChange,
+  today,
+  slug,
+  pet,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  today: string;
+  slug: string;
+  pet: {
+    name: string;
+    species: string;
+    breed: string;
+    sex: string;
+    neutered: boolean;
+    color: string;
+    microchip: string;
+    tutor_name: string;
+    tutor_whatsapp: string;
+  };
+}) {
+  const [certKind, setCertKind] = useState<CertKind>("health_travel");
+  const [clinicName, setClinicName] = useState("Clínica Veterinaria Animal House");
+  const [city, setCity] = useState("Corrientes Capital, Corrientes");
+  const [issueDate, setIssueDate] = useState(today);
+  const [ownerDni, setOwnerDni] = useState("");
+  const [ownerAddress, setOwnerAddress] = useState("");
+  const [ageText, setAgeText] = useState("");
+  const [weightKg, setWeightKg] = useState("");
+  const [destination, setDestination] = useState("");
+  const [rabiesInfo, setRabiesInfo] = useState("");
+  const [dewormInfo, setDewormInfo] = useState("");
+  const [extraNotes, setExtraNotes] = useState("");
+  const [vetName, setVetName] = useState("");
+  const [vetLicense, setVetLicense] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    setIssueDate(today);
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(SIGNATURE_KEY) ?? "null");
+      if (saved && typeof saved === "object") {
+        if ("name" in saved && saved.name) setVetName(String(saved.name));
+        if ("license" in saved && saved.license) setVetLicense(String(saved.license));
+      }
+    } catch {
+      // Sin firma guardada.
+    }
+  }, [open, today]);
+
+  const certTitle =
+    certKind === "deworming"
+      ? "Certificado de Desparasitación"
+      : certKind === "microchip"
+        ? "Constancia de Lectura / Identificación por Microchip"
+        : "Certificado Veterinario de Buena Salud y Traslado";
+
+  const declarationText =
+    certKind === "deworming"
+      ? "Certifico que el animal detallado fue tratado con antiparasitario bajo supervisión profesional, sin reacciones adversas inmediatas al momento del control."
+      : certKind === "microchip"
+        ? "Certifico que se realizó la lectura del dispositivo electrónico de identificación (microchip) consignado en la presente ficha, verificando su correspondencia con el ejemplar examinado."
+        : "Certifico que, al momento del examen clínico, el animal no presenta signos apparentes de enfermedades infectocontagiosas ni parasitarias externas evidentes, encontrándose en buen estado general y apto para su traslado.";
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        side="bottom"
+        className="max-h-[95dvh] overflow-y-auto rounded-t-3xl print:static print:max-h-none print:overflow-visible print:rounded-none print:border-0 print:bg-white print:p-0 print:shadow-none"
+      >
+        <div className="mx-auto max-w-2xl space-y-5 pb-6 print:max-w-none print:space-y-4 print:pb-0">
+          <div className="print:hidden">
+            <SheetHeader className="text-left">
+              <SheetTitle className="text-xl font-extrabold">Emitir Certificado</SheetTitle>
+              <SheetDescription>
+                Completá los datos faltantes y tocá Imprimir para generar la hoja A4 o PDF.
+              </SheetDescription>
+            </SheetHeader>
+
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <FormField label="Modelo">
+                <select
+                  value={certKind}
+                  onChange={(e) => setCertKind(e.target.value as CertKind)}
+                  className="field"
+                >
+                  <option value="health_travel">Buena salud / Traslado</option>
+                  <option value="deworming">Desparasitación</option>
+                  <option value="microchip">Microchip</option>
+                </select>
+              </FormField>
+              <FormField label="Lugar de emisión">
+                <input
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  className="field"
+                />
+              </FormField>
+              <FormField label="Fecha">
+                <input
+                  type="date"
+                  value={issueDate}
+                  onChange={(e) => setIssueDate(e.target.value)}
+                  className="field"
+                />
+              </FormField>
+            </div>
+
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <FormField label="Clínica / Consultorio">
+                <input
+                  value={clinicName}
+                  onChange={(e) => setClinicName(e.target.value)}
+                  className="field"
+                />
+              </FormField>
+              <FormField label="DNI / Pasaporte tutor">
+                <input
+                  value={ownerDni}
+                  onChange={(e) => setOwnerDni(e.target.value)}
+                  placeholder="Ej: 35.123.456"
+                  className="field"
+                />
+              </FormField>
+              <FormField label="Domicilio tutor">
+                <input
+                  value={ownerAddress}
+                  onChange={(e) => setOwnerAddress(e.target.value)}
+                  placeholder="Calle y altura"
+                  className="field"
+                />
+              </FormField>
+            </div>
+
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <FormField label="Edad / Nacimiento">
+                <input
+                  value={ageText}
+                  onChange={(e) => setAgeText(e.target.value)}
+                  placeholder="Ej: 4 años"
+                  className="field"
+                />
+              </FormField>
+              <FormField label="Peso (kg)">
+                <input
+                  value={weightKg}
+                  onChange={(e) => setWeightKg(e.target.value)}
+                  placeholder="Ej: 18,5 kg"
+                  className="field"
+                />
+              </FormField>
+              <FormField label="Destino / Motivo">
+                <input
+                  value={destination}
+                  onChange={(e) => setDestination(e.target.value)}
+                  placeholder="Ej: Traslado nacional"
+                  className="field"
+                />
+              </FormField>
+            </div>
+
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <FormField label="Antirrábica (lote / fecha / vto)">
+                <input
+                  value={rabiesInfo}
+                  onChange={(e) => setRabiesInfo(e.target.value)}
+                  placeholder="Opcional"
+                  className="field"
+                />
+              </FormField>
+              <FormField label="Antiparasitario (principio / fecha)">
+                <input
+                  value={dewormInfo}
+                  onChange={(e) => setDewormInfo(e.target.value)}
+                  placeholder="Opcional"
+                  className="field"
+                />
+              </FormField>
+            </div>
+
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="sm:col-span-3">
+                <FormField label="Observaciones adicionales">
+                  <textarea
+                    rows={2}
+                    value={extraNotes}
+                    onChange={(e) => setExtraNotes(e.target.value)}
+                    className="field h-auto py-2"
+                  />
+                </FormField>
+              </div>
+              <FormField label="Veterinario/a">
+                <input
+                  value={vetName}
+                  onChange={(e) => setVetName(e.target.value)}
+                  className="field"
+                />
+              </FormField>
+              <FormField label="Matrícula">
+                <input
+                  value={vetLicense}
+                  onChange={(e) => setVetLicense(e.target.value)}
+                  className="field"
+                />
+              </FormField>
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="btn-big h-11 w-full bg-primary text-sm text-primary-foreground"
+                >
+                  <Printer className="size-4" />
+                  Imprimir / PDF
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <article className="rounded-2xl border-2 border-foreground/20 bg-white p-6 text-black print:rounded-none print:border print:border-black/40 print:p-8">
+            <header className="flex items-start justify-between gap-4 border-b border-black/20 pb-4">
+              <div>
+                <p className="text-xs font-bold tracking-widest uppercase text-black/60">
+                  {clinicName || "Consultorio Veterinario"}
+                </p>
+                <h3 className="mt-1 text-xl font-extrabold">{certTitle}</h3>
+                <p className="mt-1 text-xs text-black/70">
+                  {city} · Fecha: {issueDate ? formatDate(issueDate) : "—"}
+                </p>
+              </div>
+              <div className="text-right text-[11px] text-black/60">
+                <p className="font-mono">Ficha: {slug}</p>
+                <p>AnimalLife</p>
+              </div>
+            </header>
+
+            <section className="mt-4 grid grid-cols-2 gap-x-6 gap-y-1.5 text-sm">
+              <p>
+                <strong>Tutor/a:</strong> {pet.tutor_name}
+              </p>
+              <p>
+                <strong>DNI/Pasaporte:</strong> {ownerDni || "________________"}
+              </p>
+              <p className="col-span-2">
+                <strong>Domicilio:</strong>{" "}
+                {ownerAddress || "__________________________________________"}
+              </p>
+              <p>
+                <strong>WhatsApp:</strong> {formatWhatsapp(pet.tutor_whatsapp)}
+              </p>
+              {destination ? (
+                <p>
+                  <strong>Destino/Motivo:</strong> {destination}
+                </p>
+              ) : null}
+            </section>
+
+            <section className="mt-4 rounded-xl border border-black/15 p-3.5 text-sm">
+              <p className="text-xs font-extrabold uppercase text-black/60">
+                Identificación del animal
+              </p>
+              <div className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 sm:grid-cols-3">
+                <p>
+                  <strong>Nombre:</strong> {pet.name}
+                </p>
+                <p>
+                  <strong>Especie:</strong> {pet.species}
+                </p>
+                <p>
+                  <strong>Raza:</strong> {pet.breed || "—"}
+                </p>
+                <p>
+                  <strong>Sexo:</strong> {pet.sex}
+                </p>
+                <p>
+                  <strong>Estado:</strong> {neuteredLabel(pet.sex, pet.neutered)}
+                </p>
+                <p>
+                  <strong>Pelaje:</strong> {pet.color || "—"}
+                </p>
+                <p>
+                  <strong>Edad:</strong> {ageText || "—"}
+                </p>
+                <p>
+                  <strong>Peso:</strong> {weightKg || "—"}
+                </p>
+                <p className="font-mono text-xs">
+                  <strong>Chip:</strong> {formatMicrochip(pet.microchip)}
+                </p>
+              </div>
+            </section>
+
+            <p className="mt-4 text-sm leading-relaxed">{declarationText}</p>
+
+            {rabiesInfo || dewormInfo || extraNotes ? (
+              <div className="mt-3 space-y-1 text-xs text-black/85">
+                {rabiesInfo ? (
+                  <p>
+                    <strong>Vacuna antirrábica:</strong> {rabiesInfo}
+                  </p>
+                ) : null}
+                {dewormInfo ? (
+                  <p>
+                    <strong>Desparasitación:</strong> {dewormInfo}
+                  </p>
+                ) : null}
+                {extraNotes ? (
+                  <p>
+                    <strong>Observaciones:</strong> {extraNotes}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
+            <footer className="mt-10 flex items-end justify-between gap-6 pt-4">
+              <p className="text-[11px] text-black/60">
+                Documento orientativo de uso profesional. Para traslados internacionales o
+                requisitos oficiales vigentes, verificar normativa SENASA correspondiente.
+              </p>
+              <div className="w-56 shrink-0 border-t border-black pt-1.5 text-center text-xs">
+                <p className="font-bold">{vetName || "Firma y aclaración"}</p>
+                <p className="text-black/70">
+                  {vetLicense ? `MP ${vetLicense}` : "Matrícula profesional"}
+                </p>
+              </div>
+            </footer>
+          </article>
+        </div>
       </SheetContent>
     </Sheet>
   );

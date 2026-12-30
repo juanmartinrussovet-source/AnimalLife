@@ -1,7 +1,15 @@
+import { useRef } from "react";
+import { createClient } from "@supabase/supabase-js";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { CalendarClock, ExternalLink, ShieldCheck, TriangleAlert } from "lucide-react";
+import {
+  CalendarClock,
+  Camera,
+  ExternalLink,
+  ShieldCheck,
+  TriangleAlert,
+} from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { Page, PanelHeader } from "@/components/brand";
@@ -15,7 +23,38 @@ import {
   rabiesStatus,
   upcomingDueDates,
 } from "@/lib/pet-rules";
-import { setLostMode } from "@/lib/pets.functions";
+import { setLostMode, updatePetPhotoFn } from "@/lib/pets.functions";
+
+const PET_PHOTOS_BUCKET = "pet-photos";
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+
+function getBrowserSupabase() {
+  const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+  const key =
+    (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ??
+    (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined);
+  if (!url || !key) return null;
+
+  return createClient(url, key, {
+    auth: { storage: undefined, persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: (input, init) => {
+        const h = new Headers(init?.headers);
+        if (key.startsWith("sb_") && h.get("Authorization") === `Bearer ${key}`)
+          h.delete("Authorization");
+        h.set("apikey", key);
+        return fetch(input, { ...init, headers: h });
+      },
+    },
+  });
+}
+
+function fileExtension(file: File): string {
+  const byName = file.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (byName) return byName;
+  const byType = file.type.split("/")[1]?.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return byType || "jpg";
+}
 
 export const Route = createFileRoute("/tutor")({
   validateSearch: z.object({ mascota: z.string().optional() }),
@@ -93,6 +132,8 @@ function PetCard({ slug }: { slug: string }) {
   const link = usePublicLink(slug);
   const queryClient = useQueryClient();
   const setLost = useServerFn(setLostMode);
+  const savePhoto = useServerFn(updatePetPhotoFn);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const mutation = useMutation({
     mutationFn: (input: { slug: string; isLost: boolean }) => setLost({ data: input }),
@@ -114,6 +155,58 @@ function PetCard({ slug }: { slug: string }) {
       ]),
   });
 
+  const photoMutation = useMutation({
+    mutationFn: async (file: File) => {
+      const client = getBrowserSupabase();
+      if (!client) {
+        throw new Error(
+          "Falta configurar VITE_SUPABASE_URL o la clave pública de Supabase en el cliente.",
+        );
+      }
+      const ext = fileExtension(file);
+      const path = `${slug}/avatar-${Date.now()}.${ext}`;
+      const { error: uploadError } = await client.storage
+        .from(PET_PHOTOS_BUCKET)
+        .upload(path, file, { contentType: file.type, upsert: true });
+      if (uploadError) throw new Error(uploadError.message);
+
+      const { data: publicData } = client.storage.from(PET_PHOTOS_BUCKET).getPublicUrl(path);
+      const result = await savePhoto({ data: { slug, photoUrl: publicData.publicUrl } });
+      if (!result.ok) throw new Error(result.error);
+      return publicData.publicUrl;
+    },
+    onSuccess: () => {
+      toast.success(`Foto de ${pet.name} actualizada.`);
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "No se pudo subir la foto.");
+    },
+    onSettled: () => {
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["pet", slug] }),
+        queryClient.invalidateQueries({ queryKey: ["public-pet", slug] }),
+        queryClient.invalidateQueries({ queryKey: ["pets"] }),
+      ]);
+    },
+  });
+
+  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast.error("Elegí un archivo de imagen (JPG, PNG o WebP).");
+      event.target.value = "";
+      return;
+    }
+    if (file.size > MAX_PHOTO_BYTES) {
+      toast.error("La imagen no puede superar los 5 MB.");
+      event.target.value = "";
+      return;
+    }
+    photoMutation.mutate(file);
+  }
+
   const lost = mutation.isPending ? mutation.variables.isLost : pet.is_lost;
   const upcoming = upcomingDueDates(records, today);
 
@@ -131,12 +224,31 @@ function PetCard({ slug }: { slug: string }) {
           </span>
         </div>
         <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4 px-5 pt-3">
-          <PetPhoto
-            url={pet.photo_url}
-            name={pet.name}
-            priority
-            className="size-24 rounded-2xl border-2 border-primary-foreground/40"
-          />
+          <div className="flex flex-col items-center gap-2">
+            <PetPhoto
+              url={pet.photo_url}
+              name={pet.name}
+              priority
+              className="size-24 rounded-2xl border-2 border-primary-foreground/40"
+            />
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              aria-label={`Cambiar foto de ${pet.name}`}
+              onChange={handleFileChange}
+              className="sr-only"
+            />
+            <button
+              type="button"
+              disabled={photoMutation.isPending}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-background/20 px-3 text-xs font-bold text-primary-foreground transition hover:bg-background/30 disabled:opacity-60"
+            >
+              <Camera className="size-3.5" />
+              {photoMutation.isPending ? "Subiendo..." : "Cambiar foto"}
+            </button>
+          </div>
           <div className="min-w-0">
             <h1 className="truncate text-3xl font-extrabold tracking-tight">{pet.name}</h1>
             <p className="text-sm font-medium opacity-90">

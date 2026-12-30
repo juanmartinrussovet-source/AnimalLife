@@ -1,242 +1,166 @@
-import { createClient } from "@supabase/supabase-js";
-import type { Database } from "@/integrations/supabase/types";
-import { makeSlug, parsePetSearch } from "./pet-rules";
+import { createServerFn } from "@tanstack/react-start";
+import { notFound } from "@tanstack/react-router";
+import { z } from "zod";
+import {
+  RECORD_TYPES,
+  SEXES,
+  SPECIES,
+  isValidMicrochip,
+  normalizeWhatsapp,
+  toPublicPet,
+  todayInArgentina,
+} from "./pet-rules";
+import {
+  deleteRecord,
+  fetchPetWithRecords,
+  fetchPets,
+  insertPet,
+  insertRecord,
+  updateLost,
+  updateRecord,
+} from "./pets.server";
 
-export type PetRow = Database["public"]["Tables"]["pets"]["Row"];
-export type RecordRow = Database["public"]["Tables"]["health_records"]["Row"];
+const slugInput = z.object({ slug: z.string().min(1).max(80) });
+const text = (max: number) => z.string().trim().max(max);
+const optionalText = (max: number) =>
+  text(max)
+    .nullish()
+    .transform((v) => (v ? v : null));
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida");
 
-function db() {
-  const key = process.env["SUPABASE_PUBLISHABLE_KEY"]!;
-  return createClient<Database>(process.env["SUPABASE_URL"]!, key, {
-    auth: { storage: undefined, persistSession: false, autoRefreshToken: false },
-    // Opaque sb_ keys aren't JWTs; send only apikey, not the default Authorization bearer.
-    global: {
-      fetch: (input, init) => {
-        const h = new Headers(init?.headers);
-        if (key.startsWith("sb_") && h.get("Authorization") === `Bearer ${key}`)
-          h.delete("Authorization");
-        h.set("apikey", key);
-        return fetch(input, { ...init, headers: h });
-      },
-    },
-  });
+const listPetsInput = z.object({ q: z.string().max(200).default("") });
+const setLostModeInput = slugInput.extend({ isLost: z.boolean() });
+
+export const listPets = createServerFn({ method: "GET" }).handler(async (ctx: unknown) => {
+  const raw =
+    ctx && typeof ctx === "object" && "data" in ctx
+      ? (ctx as { data?: unknown }).data
+      : ctx;
+  const parsed = listPetsInput.parse(raw ?? {});
+  return fetchPets(parsed.q);
+});
+
+export const getPet = createServerFn({ method: "GET" }).handler(async (ctx: unknown) => {
+  const raw =
+    ctx && typeof ctx === "object" && "data" in ctx
+      ? (ctx as { data?: unknown }).data
+      : ctx;
+  const data = slugInput.parse(raw);
+  const found = await fetchPetWithRecords(data.slug);
+  if (!found) throw notFound();
+  return { ...found, today: todayInArgentina() };
+});
+
+/** What the QR tag shows to anyone: only the fields toPublicPet lists. */
+export const getPublicPet = createServerFn({ method: "GET" }).handler(async (ctx: unknown) => {
+  const raw =
+    ctx && typeof ctx === "object" && "data" in ctx
+      ? (ctx as { data?: unknown }).data
+      : ctx;
+  const data = slugInput.parse(raw);
+  const found = await fetchPetWithRecords(data.slug);
+  if (!found) throw notFound();
+  return toPublicPet(found.pet, found.records, todayInArgentina());
+});
+
+const newPet = z.object({
+  microchip: z
+    .string()
+    .trim()
+    .refine(isValidMicrochip, "El microchip debe tener exactamente 15 dígitos"),
+  name: text(60).min(1, "Falta el nombre"),
+  species: z.enum(SPECIES),
+  breed: text(60),
+  sex: z.enum(SEXES),
+  neutered: z.boolean(),
+  color: text(60),
+  medical_alert: optionalText(200),
+  tutor_name: text(80).min(1, "Falta el nombre del tutor"),
+  tutor_whatsapp: z.string().transform((v, ctx) => {
+    const n = normalizeWhatsapp(v);
+    if (!n) {
+      ctx.addIssue({
+        code: "custom",
+        message: "El WhatsApp debe tener código de área y número (10 dígitos)",
+      });
+      return z.NEVER;
+    }
+    return n;
+  }),
+});
+
+function firstIssue(error: z.ZodError): string {
+  return error.issues[0]?.message ?? "Revisá los datos";
 }
 
-export async function fetchPets(q: string): Promise<PetRow[]> {
-  let query = db().from("pets").select("*").order("created_at", { ascending: false }).limit(50);
-  const search = parsePetSearch(q);
-  if (search.kind === "microchip") query = query.like("microchip", `${search.value}%`);
-  if (search.kind === "text")
-    query = query.or(`qr_slug.eq.${search.value},name.ilike.%${search.value}%`);
-  const { data, error } = await query;
-  if (error) throw new Error(error.message);
-  return data;
-}
+export const createPet = createServerFn({ method: "POST" }).handler(async (ctx: unknown) => {
+  const raw =
+    ctx && typeof ctx === "object" && "data" in ctx
+      ? (ctx as { data?: unknown }).data
+      : ctx;
+  const parsed = newPet.safeParse(raw);
+  if (!parsed.success) return { ok: false as const, error: firstIssue(parsed.error) };
+  return insertPet(parsed.data);
+});
 
-export async function fetchPetWithRecords(
-  slug: string,
-): Promise<{ pet: PetRow; records: RecordRow[] } | null> {
-  const client = db();
-  const { data: pet, error } = await client.from("pets").select("*").eq("qr_slug", slug).maybeSingle();
-  if (error) throw new Error(error.message);
-  if (!pet) return null;
-  const { data: records, error: recordsError } = await client
-    .from("health_records")
-    .select("*")
-    .eq("pet_id", pet.id)
-    .order("administered_at", { ascending: false })
-    .order("created_at", { ascending: false });
-  if (recordsError) throw new Error(recordsError.message);
-  return { pet, records };
-}
+const newRecord = z.object({
+  slug: slugInput.shape.slug,
+  type: z.enum(RECORD_TYPES),
+  title: text(100).min(1, "Falta el título"),
+  batch: optionalText(100),
+  applied_on: isoDate,
+  next_due: isoDate.nullish().transform((v) => (v ? v : null)),
+  notes: optionalText(1000),
+  vet_name: text(80).min(1, "Falta el nombre del veterinario"),
+  vet_license: text(40).min(1, "Falta la matrícula"),
+});
 
-export type NewPet = Pick<
-  PetRow,
-  | "microchip"
-  | "name"
-  | "species"
-  | "breed"
-  | "sex"
-  | "neutered"
-  | "color"
-  | "medical_alert"
-  | "tutor_name"
-  | "tutor_whatsapp"
->;
+const editRecord = newRecord.extend({
+  id: z.string().min(1, "Falta el ID del registro"),
+});
 
-export async function insertPet(
-  input: NewPet,
-): Promise<{ ok: true; slug: string } | { ok: false; error: string }> {
-  const bytes = crypto.getRandomValues(new Uint8Array(6));
-  const suffix = Array.from(bytes, (b) => (b % 36).toString(36)).join("");
-  const slug = makeSlug(input.name, suffix);
-  const { error } = await db()
-    .from("pets")
-    .insert({ ...input, qr_slug: slug });
-  if (error) {
-    if (error.code === "23505")
-      return { ok: false, error: "Ya hay una mascota registrada con ese microchip." };
-    console.error(error);
-    return { ok: false, error: "No se pudo guardar la mascota. Probá de nuevo." };
-  }
-  return { ok: true, slug };
-}
+const removeRecord = z.object({
+  slug: slugInput.shape.slug,
+  id: z.string().min(1, "Falta el ID del registro"),
+});
 
-export type RecordTypeDb = "vaccine" | "deworming" | "surgery" | "consultation" | "travel_cert";
+export const addHealthRecord = createServerFn({ method: "POST" }).handler(async (ctx: unknown) => {
+  const raw =
+    ctx && typeof ctx === "object" && "data" in ctx
+      ? (ctx as { data?: unknown }).data
+      : ctx;
+  const parsed = newRecord.safeParse(raw);
+  if (!parsed.success) return { ok: false as const, error: firstIssue(parsed.error) };
+  const { slug, ...record } = parsed.data;
+  return insertRecord(slug, record);
+});
 
-export type NewRecord = {
-  type: string;
-  title: string;
-  batch: string | null;
-  applied_on: string;
-  next_due: string | null;
-  notes?: string | null;
-  vet_name?: string;
-  vet_license?: string;
-  clinic_name?: string | null;
-};
+export const updateHealthRecord = createServerFn({ method: "POST" }).handler(async (ctx: unknown) => {
+  const raw =
+    ctx && typeof ctx === "object" && "data" in ctx
+      ? (ctx as { data?: unknown }).data
+      : ctx;
+  const parsed = editRecord.safeParse(raw);
+  if (!parsed.success) return { ok: false as const, error: firstIssue(parsed.error) };
+  const { slug, id, ...record } = parsed.data;
+  return updateRecord(slug, id, record);
+});
 
-type HealthRecordPayload = {
-  record_type: RecordTypeDb;
-  title: string;
-  product_batch: string | null;
-  administered_at: string;
-  next_due_date: string | null;
-  notes: string | null;
-  vet_name: string | null;
-  clinic_name: string | null;
-};
+export const deleteHealthRecord = createServerFn({ method: "POST" }).handler(async (ctx: unknown) => {
+  const raw =
+    ctx && typeof ctx === "object" && "data" in ctx
+      ? (ctx as { data?: unknown }).data
+      : ctx;
+  const parsed = removeRecord.safeParse(raw);
+  if (!parsed.success) return { ok: false as const, error: firstIssue(parsed.error) };
+  return deleteRecord(parsed.data.slug, parsed.data.id);
+});
 
-const RECORD_TYPE_MAP: Record<string, RecordTypeDb> = {
-  vaccine: "vaccine",
-  vacuna: "vaccine",
-  vacunas: "vaccine",
-  deworming: "deworming",
-  desparasitacion: "deworming",
-  desparasitación: "deworming",
-  antiparasitario: "deworming",
-  surgery: "surgery",
-  cirugia: "surgery",
-  cirugía: "surgery",
-  consultation: "consultation",
-  consulta: "consultation",
-  control: "consultation",
-  travel_cert: "travel_cert",
-  certificado: "travel_cert",
-  certificado_viaje: "travel_cert",
-};
-
-function mapRecordType(rawType: string): RecordTypeDb {
-  const normalized = rawType.trim().toLowerCase();
-  return RECORD_TYPE_MAP[normalized] ?? "consultation";
-}
-
-function buildRecordPayload(input: NewRecord): HealthRecordPayload {
-  const cleanVetName = input.vet_name?.trim() || null;
-  const cleanLicense = input.vet_license?.trim() || null;
-  const vetDisplay =
-    cleanVetName && cleanLicense
-      ? `${cleanVetName} (MP ${cleanLicense})`
-      : cleanVetName ?? (cleanLicense ? `MP ${cleanLicense}` : null);
-
-  return {
-    record_type: mapRecordType(input.type),
-    title: input.title,
-    product_batch: input.batch,
-    administered_at: input.applied_on,
-    next_due_date: input.next_due,
-    notes: input.notes?.trim() ? input.notes.trim() : null,
-    vet_name: vetDisplay,
-    clinic_name: input.clinic_name?.trim() ? input.clinic_name.trim() : null,
-  };
-}
-
-export async function insertRecord(
-  slug: string,
-  input: NewRecord,
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  const client = db();
-  const { data: pet } = await client.from("pets").select("id").eq("qr_slug", slug).maybeSingle();
-  if (!pet) return { ok: false, error: "No encontramos esa mascota." };
-
-  const payload = {
-    pet_id: pet.id,
-    ...buildRecordPayload(input),
-  };
-
-  // Mantiene compatibilidad hasta regenerar src/integrations/supabase/types.ts desde Supabase.
-  const { error } = await client.from("health_records").insert(payload as never);
-  if (error) {
-    console.error(error);
-    return { ok: false, error: `Error: ${error.message} (${error.code})` };
-  }
-  return { ok: true };
-}
-
-export async function updateRecord(
-  slug: string,
-  recordId: string,
-  input: NewRecord,
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  const client = db();
-  const { data: pet } = await client.from("pets").select("id").eq("qr_slug", slug).maybeSingle();
-  if (!pet) return { ok: false, error: "No encontramos esa mascota." };
-
-  const payload = buildRecordPayload(input);
-  const { data, error } = await client
-    .from("health_records")
-    .update(payload as never)
-    .eq("id", recordId)
-    .eq("pet_id", pet.id)
-    .select("id");
-
-  if (error) {
-    console.error(error);
-    return { ok: false, error: `Error: ${error.message} (${error.code})` };
-  }
-  if (!data || data.length === 0) {
-    return { ok: false, error: "No encontramos ese registro para modificar." };
-  }
-  return { ok: true };
-}
-
-export async function deleteRecord(
-  slug: string,
-  recordId: string,
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  const client = db();
-  const { data: pet } = await client.from("pets").select("id").eq("qr_slug", slug).maybeSingle();
-  if (!pet) return { ok: false, error: "No encontramos esa mascota." };
-
-  const { data, error } = await client
-    .from("health_records")
-    .delete()
-    .eq("id", recordId)
-    .eq("pet_id", pet.id)
-    .select("id");
-
-  if (error) {
-    console.error(error);
-    return { ok: false, error: `Error: ${error.message} (${error.code})` };
-  }
-  if (!data || data.length === 0) {
-    return { ok: false, error: "No encontramos ese registro para borrar." };
-  }
-  return { ok: true };
-}
-
-export async function updateLost(
-  slug: string,
-  isLost: boolean,
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  const { data, error } = await db()
-    .from("pets")
-    .update({ is_lost: isLost, lost_since: isLost ? new Date().toISOString() : null })
-    .eq("qr_slug", slug)
-    .select("qr_slug");
-  if (error || data.length === 0) {
-    if (error) console.error(error);
-    return { ok: false, error: "No se pudo cambiar el estado. Probá de nuevo." };
-  }
-  return { ok: true };
-}
+export const setLostMode = createServerFn({ method: "POST" }).handler(async (ctx: unknown) => {
+  const raw =
+    ctx && typeof ctx === "object" && "data" in ctx
+      ? (ctx as { data?: unknown }).data
+      : ctx;
+  const data = setLostModeInput.parse(raw);
+  return updateLost(data.slug, data.isLost);
+});

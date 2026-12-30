@@ -804,6 +804,12 @@ function RecordSheet({
 
 type CertKind = "health_travel" | "deworming" | "microchip";
 
+function resolveCertificateTypeOption(): string {
+  const byCert = RECORD_TYPES.find((t) => t.trim().toLowerCase().startsWith("cert"));
+  if (byCert) return byCert;
+  return RECORD_TYPES[0] ?? "Certificado";
+}
+
 function CertificateSheet({
   open,
   onOpenChange,
@@ -827,6 +833,9 @@ function CertificateSheet({
     tutor_whatsapp: string;
   };
 }) {
+  const queryClient = useQueryClient();
+  const add = useServerFn(addHealthRecord);
+
   const [certKind, setCertKind] = useState<CertKind>("health_travel");
   const [clinicName, setClinicName] = useState("Clínica Veterinaria Animal House");
   const [city, setCity] = useState("Corrientes Capital, Corrientes");
@@ -841,10 +850,12 @@ function CertificateSheet({
   const [extraNotes, setExtraNotes] = useState("");
   const [vetName, setVetName] = useState("");
   const [vetLicense, setVetLicense] = useState("");
+  const [savedToHistory, setSavedToHistory] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setIssueDate(today);
+    setSavedToHistory(false);
     try {
       const saved: unknown = JSON.parse(localStorage.getItem(SIGNATURE_KEY) ?? "null");
       if (saved && typeof saved === "object") {
@@ -868,7 +879,62 @@ function CertificateSheet({
       ? "Certifico que el animal detallado fue tratado con antiparasitario bajo supervisión profesional, sin reacciones adversas inmediatas al momento del control."
       : certKind === "microchip"
         ? "Certifico que se realizó la lectura del dispositivo electrónico de identificación (microchip) consignado en la presente ficha, verificando su correspondencia con el ejemplar examinado."
-        : "Certifico que, al momento del examen clínico, el animal no presenta signos apparentes de enfermedades infectocontagiosas ni parasitarias externas evidentes, encontrándose en buen estado general y apto para su traslado.";
+        : "Certifico que, al momento del examen clínico, el animal no presenta signos aparentes de enfermedades infectocontagiosas ni parasitarias externas evidentes, encontrándose en buen estado general y apto para su traslado.";
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const details: string[] = [];
+      if (destination.trim()) details.push(`Destino/Motivo: ${destination.trim()}`);
+      if (ageText.trim()) details.push(`Edad: ${ageText.trim()}`);
+      if (weightKg.trim()) details.push(`Peso: ${weightKg.trim()}`);
+      if (rabiesInfo.trim()) details.push(`Antirrábica: ${rabiesInfo.trim()}`);
+      if (dewormInfo.trim()) details.push(`Desparasitación: ${dewormInfo.trim()}`);
+      if (extraNotes.trim()) details.push(`Observaciones: ${extraNotes.trim()}`);
+
+      return add({
+        data: {
+          slug,
+          type: resolveCertificateTypeOption(),
+          title: certTitle,
+          batch: "",
+          applied_on: issueDate || today,
+          next_due: null,
+          notes: details.join(" | ").slice(0, 1000),
+          vet_name: vetName.trim(),
+          vet_license: vetLicense.trim(),
+        },
+      });
+    },
+    onSuccess: async (result) => {
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      setSavedToHistory(true);
+      try {
+        localStorage.setItem(
+          SIGNATURE_KEY,
+          JSON.stringify({ name: vetName.trim(), license: vetLicense.trim() }),
+        );
+      } catch {
+        // Modo privado.
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["pet", slug] }),
+        queryClient.invalidateQueries({ queryKey: ["public-pet", slug] }),
+      ]);
+      toast.success("Certificado guardado en el historial.");
+    },
+    onError: () => toast.error("No se pudo guardar el certificado en el historial."),
+  });
+
+  function handleSaveToHistory() {
+    if (!vetName.trim() || !vetLicense.trim()) {
+      toast.error("Completá tu nombre y matrícula antes de guardar.");
+      return;
+    }
+    saveMutation.mutate();
+  }
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -881,7 +947,7 @@ function CertificateSheet({
             <SheetHeader className="text-left">
               <SheetTitle className="text-xl font-extrabold">Emitir Certificado</SheetTitle>
               <SheetDescription>
-                Completá los datos faltantes y tocá Imprimir para generar la hoja A4 o PDF.
+                Completá los datos, guardalo en el historial y después tocá Imprimir para generar la hoja A4 o PDF.
               </SheetDescription>
             </SheetHeader>
 
@@ -889,7 +955,10 @@ function CertificateSheet({
               <FormField label="Modelo">
                 <select
                   value={certKind}
-                  onChange={(e) => setCertKind(e.target.value as CertKind)}
+                  onChange={(e) => {
+                    setCertKind(e.target.value as CertKind);
+                    setSavedToHistory(false);
+                  }}
                   className="field"
                 >
                   <option value="health_travel">Buena salud / Traslado</option>
@@ -986,8 +1055,8 @@ function CertificateSheet({
               </FormField>
             </div>
 
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="sm:col-span-3">
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="sm:col-span-2">
                 <FormField label="Observaciones adicionales">
                   <textarea
                     rows={2}
@@ -1011,16 +1080,34 @@ function CertificateSheet({
                   className="field"
                 />
               </FormField>
-              <div className="flex items-end">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="btn-big h-11 w-full bg-primary text-sm text-primary-foreground"
-                >
-                  <Printer className="size-4" />
-                  Imprimir / PDF
-                </button>
-              </div>
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={handleSaveToHistory}
+                disabled={saveMutation.isPending || savedToHistory}
+                className={`btn-big h-11 w-full text-sm ${
+                  savedToHistory
+                    ? "border border-primary/40 bg-primary-soft text-primary-deep"
+                    : "bg-primary text-primary-foreground"
+                }`}
+              >
+                <FileText className="size-4" />
+                {saveMutation.isPending
+                  ? "Guardando…"
+                  : savedToHistory
+                    ? "Guardado en historial ✓"
+                    : "Guardar en historial"}
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="btn-big h-11 w-full border border-primary/30 bg-card text-sm text-primary-deep"
+              >
+                <Printer className="size-4" />
+                Imprimir / PDF
+              </button>
             </div>
           </div>
 

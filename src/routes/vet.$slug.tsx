@@ -1,7 +1,14 @@
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Copy, ExternalLink, Lock, Plus, TriangleAlert } from "lucide-react";
+import {
+  Copy,
+  ExternalLink,
+  Pencil,
+  Plus,
+  Trash2,
+  TriangleAlert,
+} from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { BottomBar, Page, PanelHeader } from "@/components/brand";
@@ -17,7 +24,11 @@ import {
 } from "@/components/ui/sheet";
 import { petQuery } from "@/lib/pet-queries";
 import { RECORD_TYPES, formatDate, formatWhatsapp, neuteredLabel } from "@/lib/pet-rules";
-import { addHealthRecord } from "@/lib/pets.functions";
+import {
+  addHealthRecord,
+  deleteHealthRecord,
+  updateHealthRecord,
+} from "@/lib/pets.functions";
 
 const RECORD_TYPE_LABELS: Record<string, string> = {
   vaccine: "Vacuna",
@@ -26,6 +37,46 @@ const RECORD_TYPE_LABELS: Record<string, string> = {
   consultation: "Consulta",
   travel_cert: "Certificado de viaje",
 };
+
+type EditableRecord = {
+  id: string;
+  typeLabel: string;
+  title: string;
+  batch: string;
+  applied_on: string;
+  next_due: string;
+  notes: string;
+  vet_name: string;
+  vet_license: string;
+};
+
+function parseVetSignature(raw: string | null | undefined): {
+  name: string;
+  license: string;
+} {
+  if (!raw) return { name: "", license: "" };
+  const trimmed = raw.trim();
+  const match = /^(.*?)\s*\(MP\s*([^)]+)\)\s*$/i.exec(trimmed);
+  if (match) {
+    return {
+      name: match[1].trim(),
+      license: match[2].trim(),
+    };
+  }
+  return { name: trimmed, license: "" };
+}
+
+function resolveRecordTypeOption(rawType: string): string {
+  const normalized = rawType.trim().toLowerCase();
+  const exact = RECORD_TYPES.find((t) => t.toLowerCase() === normalized);
+  if (exact) return exact;
+  const label = RECORD_TYPE_LABELS[normalized];
+  if (label) {
+    const byLabel = RECORD_TYPES.find((t) => t.toLowerCase() === label.toLowerCase());
+    if (byLabel) return byLabel;
+  }
+  return RECORD_TYPES[0] ?? "Vacuna";
+}
 
 export const Route = createFileRoute("/vet/$slug")({
   loader: ({ context, params }) => context.queryClient.ensureQueryData(petQuery(params.slug)),
@@ -55,10 +106,52 @@ export const Route = createFileRoute("/vet/$slug")({
 
 function PetFile() {
   const { slug } = Route.useParams();
+  const queryClient = useQueryClient();
   const { data } = useSuspenseQuery(petQuery(slug));
   const { pet, records, today } = data;
   const link = usePublicLink(slug);
-  const [adding, setAdding] = useState(false);
+
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [editing, setEditing] = useState<EditableRecord | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const remove = useServerFn(deleteHealthRecord);
+  const deleteMutation = useMutation({
+    mutationFn: remove,
+    onSuccess: async (result) => {
+      setDeletingId(null);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["pet", slug] }),
+        queryClient.invalidateQueries({ queryKey: ["public-pet", slug] }),
+      ]);
+      toast.success("Registro eliminado.");
+    },
+    onError: () => {
+      setDeletingId(null);
+      toast.error("No se pudo borrar el registro. Probá de nuevo.");
+    },
+  });
+
+  function openNew() {
+    setEditing(null);
+    setSheetOpen(true);
+  }
+
+  function openEdit(record: EditableRecord) {
+    setEditing(record);
+    setSheetOpen(true);
+  }
+
+  function confirmDelete(id: string, title: string) {
+    const ok = window.confirm(`¿Seguro que querés borrar el registro "${title}"?`);
+    if (!ok) return;
+    setDeletingId(id);
+    deleteMutation.mutate({ data: { slug, id } });
+  }
 
   async function copyLink() {
     if (!link) return;
@@ -147,9 +240,8 @@ function PetFile() {
           <h2 id="records-title" className="text-sm font-extrabold tracking-wide uppercase">
             Registros sanitarios
           </h2>
-          <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Lock className="size-3.5 shrink-0" />
-            Cada registro queda firmado y no se puede borrar.
+          <p className="mt-1 text-xs text-muted-foreground">
+            Podés editar o borrar registros desde el perfil veterinario.
           </p>
 
           {records.length === 0 ? (
@@ -171,6 +263,8 @@ function PetFile() {
                 const appliedDate = rec.administered_at ?? rec.applied_on ?? "";
                 const batchValue = rec.product_batch ?? rec.batch ?? null;
                 const nextDueDate = rec.next_due_date ?? rec.next_due ?? null;
+                const parsedVet = parseVetSignature(r.vet_name);
+                const isDeleting = deletingId === r.id && deleteMutation.isPending;
 
                 return (
                   <li key={r.id} className="rounded-2xl border bg-card p-4">
@@ -196,15 +290,54 @@ function PetFile() {
                       </p>
                     ) : null}
                     {r.notes ? <p className="mt-1 text-sm break-words">{r.notes}</p> : null}
-                    {r.vet_name || rec.clinic_name ? (
-                      <p className="mt-2 border-t pt-2 text-xs text-muted-foreground">
-                        Firmado por{" "}
-                        <span className="font-bold text-foreground">
-                          {r.vet_name ?? "Veterinario/a"}
-                        </span>
-                        {rec.clinic_name ? ` · ${rec.clinic_name}` : ""}
+
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-2.5">
+                      <p className="text-xs text-muted-foreground">
+                        {r.vet_name || rec.clinic_name ? (
+                          <>
+                            Firmado por{" "}
+                            <span className="font-bold text-foreground">
+                              {r.vet_name ?? "Veterinario/a"}
+                            </span>
+                            {rec.clinic_name ? ` · ${rec.clinic_name}` : ""}
+                          </>
+                        ) : (
+                          "Sin firma registrada"
+                        )}
                       </p>
-                    ) : null}
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openEdit({
+                              id: r.id,
+                              typeLabel: resolveRecordTypeOption(rawType),
+                              title: r.title ?? "",
+                              batch: batchValue ?? "",
+                              applied_on: appliedDate,
+                              next_due: nextDueDate ?? "",
+                              notes: r.notes ?? "",
+                              vet_name: parsedVet.name,
+                              vet_license: parsedVet.license,
+                            })
+                          }
+                          disabled={isDeleting}
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-bold text-primary-deep"
+                        >
+                          <Pencil className="size-3.5" />
+                          Editar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => confirmDelete(r.id, r.title ?? "este registro")}
+                          disabled={isDeleting}
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-destructive/30 px-2.5 text-xs font-bold text-destructive"
+                        >
+                          <Trash2 className="size-3.5" />
+                          {isDeleting ? "Borrando…" : "Borrar"}
+                        </button>
+                      </div>
+                    </div>
                   </li>
                 );
               })}
@@ -216,7 +349,7 @@ function PetFile() {
       <BottomBar>
         <button
           type="button"
-          onClick={() => setAdding(true)}
+          onClick={openNew}
           className="btn-big bg-primary text-primary-foreground shadow-lg shadow-primary/30"
         >
           <Plus className="size-6 shrink-0" />
@@ -224,12 +357,16 @@ function PetFile() {
         </button>
       </BottomBar>
 
-      <NewRecordSheet
+      <RecordSheet
         slug={slug}
         petName={pet.name}
         today={today}
-        open={adding}
-        onOpenChange={setAdding}
+        open={sheetOpen}
+        editing={editing}
+        onOpenChange={(nextOpen) => {
+          setSheetOpen(nextOpen);
+          if (!nextOpen) setEditing(null);
+        }}
       />
     </div>
   );
@@ -253,78 +390,116 @@ function isVaccineType(type: string): boolean {
   return type.trim().toLowerCase().startsWith("vacun");
 }
 
-function NewRecordSheet({
+function RecordSheet({
   slug,
   petName,
   today,
   open,
+  editing,
   onOpenChange,
 }: {
   slug: string;
   petName: string;
   today: string;
   open: boolean;
+  editing: EditableRecord | null;
   onOpenChange: (open: boolean) => void;
 }) {
   const queryClient = useQueryClient();
   const add = useServerFn(addHealthRecord);
+  const update = useServerFn(updateHealthRecord);
+
+  const [recordType, setRecordType] = useState<string>(RECORD_TYPES[0] ?? "Vacuna");
+  const [title, setTitle] = useState("");
+  const [batch, setBatch] = useState("");
+  const [appliedOn, setAppliedOn] = useState(today);
+  const [nextDue, setNextDue] = useState("");
+  const [nextDueTouched, setNextDueTouched] = useState(false);
+  const [notes, setNotes] = useState("");
   const [vetName, setVetName] = useState("");
   const [vetLicense, setVetLicense] = useState("");
 
-  const [recordType, setRecordType] = useState<string>(RECORD_TYPES[0] ?? "Vacuna");
-  const [appliedOn, setAppliedOn] = useState(today);
-  const [nextDue, setNextDue] = useState(() =>
-    isVaccineType(RECORD_TYPES[0] ?? "Vacuna") ? addOneYearIso(today) : "",
-  );
-  const [nextDueTouched, setNextDueTouched] = useState(false);
-
-  // Carga la firma guardada (nombre y matrícula) cada vez que se abre el formulario.
   useEffect(() => {
     if (!open) return;
-    const defaultType = RECORD_TYPES[0] ?? "Vacuna";
-    setRecordType(defaultType);
-    setAppliedOn(today);
-    setNextDueTouched(false);
-    setNextDue(isVaccineType(defaultType) ? addOneYearIso(today) : "");
 
+    let savedName = "";
+    let savedLicense = "";
     try {
       const saved: unknown = JSON.parse(localStorage.getItem(SIGNATURE_KEY) ?? "null");
       if (saved && typeof saved === "object") {
-        if ("name" in saved && saved.name) setVetName(String(saved.name));
-        if ("license" in saved && saved.license) setVetLicense(String(saved.license));
+        if ("name" in saved && saved.name) savedName = String(saved.name);
+        if ("license" in saved && saved.license) savedLicense = String(saved.license);
       }
     } catch {
       // Nada guardado todavía o modo privado.
     }
-  }, [open, today]);
+
+    if (editing) {
+      setRecordType(editing.typeLabel);
+      setTitle(editing.title);
+      setBatch(editing.batch);
+      setAppliedOn(editing.applied_on || today);
+      setNextDue(editing.next_due);
+      setNextDueTouched(true);
+      setNotes(editing.notes);
+      setVetName(editing.vet_name || savedName);
+      setVetLicense(editing.vet_license || savedLicense);
+      return;
+    }
+
+    const defaultType = RECORD_TYPES[0] ?? "Vacuna";
+    setRecordType(defaultType);
+    setTitle("");
+    setBatch("");
+    setAppliedOn(today);
+    setNextDueTouched(false);
+    setNextDue(isVaccineType(defaultType) ? addOneYearIso(today) : "");
+    setNotes("");
+    setVetName(savedName);
+    setVetLicense(savedLicense);
+  }, [open, editing, today]);
 
   function handleTypeChange(nextType: string) {
     setRecordType(nextType);
-    if (!nextDueTouched) {
+    if (!editing && !nextDueTouched) {
       setNextDue(isVaccineType(nextType) ? addOneYearIso(appliedOn) : "");
     }
   }
 
   function handleAppliedOnChange(nextDate: string) {
     setAppliedOn(nextDate);
-    if (isVaccineType(recordType) && !nextDueTouched) {
+    if (!editing && isVaccineType(recordType) && !nextDueTouched) {
       setNextDue(addOneYearIso(nextDate));
     }
   }
 
-  const mutation = useMutation({
-    mutationFn: add,
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const payload = {
+        slug,
+        type: recordType,
+        title: title.trim(),
+        batch: batch.trim(),
+        applied_on: appliedOn,
+        next_due: nextDue || null,
+        notes: notes.trim(),
+        vet_name: vetName.trim(),
+        vet_license: vetLicense.trim(),
+      };
+      if (editing) {
+        return update({ data: { ...payload, id: editing.id } });
+      }
+      return add({ data: payload });
+    },
     onSuccess: async (result) => {
       if (!result.ok) {
         toast.error(result.error);
         return;
       }
-      const cleanName = vetName.trim();
-      const cleanLicense = vetLicense.trim();
       try {
         localStorage.setItem(
           SIGNATURE_KEY,
-          JSON.stringify({ name: cleanName, license: cleanLicense }),
+          JSON.stringify({ name: vetName.trim(), license: vetLicense.trim() }),
         );
       } catch {
         // Modo privado: simplemente no se recuerda la firma.
@@ -333,7 +508,7 @@ function NewRecordSheet({
         queryClient.invalidateQueries({ queryKey: ["pet", slug] }),
         queryClient.invalidateQueries({ queryKey: ["public-pet", slug] }),
       ]);
-      toast.success("Registro guardado y firmado.");
+      toast.success(editing ? "Registro actualizado." : "Registro guardado y firmado.");
       onOpenChange(false);
     },
     onError: () => toast.error("No se pudo guardar el registro. Probá de nuevo."),
@@ -341,20 +516,7 @@ function NewRecordSheet({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    mutation.mutate({
-      data: {
-        slug,
-        type: recordType,
-        title: formText(form, "title"),
-        batch: formText(form, "batch"),
-        applied_on: appliedOn,
-        next_due: nextDue || null,
-        notes: formText(form, "notes"),
-        vet_name: vetName.trim(),
-        vet_license: vetLicense.trim(),
-      },
-    });
+    saveMutation.mutate();
   }
 
   return (
@@ -362,9 +524,11 @@ function NewRecordSheet({
       <SheetContent side="bottom" className="max-h-[92dvh] overflow-y-auto rounded-t-3xl">
         <form onSubmit={submit} className="mx-auto flex max-w-md flex-col gap-4 pb-2">
           <SheetHeader className="text-left">
-            <SheetTitle className="text-xl font-extrabold">Nuevo Registro Sanitario</SheetTitle>
+            <SheetTitle className="text-xl font-extrabold">
+              {editing ? "Editar Registro Sanitario" : "Nuevo Registro Sanitario"}
+            </SheetTitle>
             <SheetDescription>
-              Para {petName}. Una vez guardado no se puede modificar ni borrar.
+              {editing ? `Modificá los datos del registro de ${petName}.` : `Para ${petName}.`}
             </SheetDescription>
           </SheetHeader>
 
@@ -382,10 +546,25 @@ function NewRecordSheet({
             </select>
           </FormField>
           <FormField label="Título" hint="Ej: Antirrábica, Séxtuple, Control anual.">
-            <input name="title" required maxLength={100} autoComplete="off" className="field" />
+            <input
+              name="title"
+              required
+              maxLength={100}
+              autoComplete="off"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="field"
+            />
           </FormField>
           <FormField label="Lote/Marca">
-            <input name="batch" maxLength={100} autoComplete="off" className="field" />
+            <input
+              name="batch"
+              maxLength={100}
+              autoComplete="off"
+              value={batch}
+              onChange={(e) => setBatch(e.target.value)}
+              className="field"
+            />
           </FormField>
           <div className="grid grid-cols-2 gap-3">
             <FormField label="Fecha de aplicación">
@@ -412,7 +591,14 @@ function NewRecordSheet({
             </FormField>
           </div>
           <FormField label="Notas">
-            <textarea name="notes" maxLength={1000} rows={3} className="field h-auto py-2.5" />
+            <textarea
+              name="notes"
+              maxLength={1000}
+              rows={3}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="field h-auto py-2.5"
+            />
           </FormField>
 
           <fieldset className="rounded-2xl bg-muted p-3">
@@ -443,10 +629,14 @@ function NewRecordSheet({
 
           <button
             type="submit"
-            disabled={mutation.isPending}
+            disabled={saveMutation.isPending}
             className="btn-big sticky bottom-0 bg-primary text-primary-foreground shadow-lg shadow-primary/30"
           >
-            {mutation.isPending ? "Guardando…" : "Guardar y firmar"}
+            {saveMutation.isPending
+              ? "Guardando…"
+              : editing
+                ? "Guardar cambios"
+                : "Guardar y firmar"}
           </button>
         </form>
       </SheetContent>

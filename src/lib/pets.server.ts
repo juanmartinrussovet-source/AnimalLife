@@ -96,8 +96,7 @@ export type NewRecord = {
   clinic_name?: string | null;
 };
 
-type HealthRecordInsert = {
-  pet_id: string;
+type HealthRecordPayload = {
   record_type: RecordTypeDb;
   title: string;
   product_batch: string | null;
@@ -132,14 +131,7 @@ function mapRecordType(rawType: string): RecordTypeDb {
   return RECORD_TYPE_MAP[normalized] ?? "consultation";
 }
 
-export async function insertRecord(
-  slug: string,
-  input: NewRecord,
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  const client = db();
-  const { data: pet } = await client.from("pets").select("id").eq("qr_slug", slug).maybeSingle();
-  if (!pet) return { ok: false, error: "No encontramos esa mascota." };
-
+function buildRecordPayload(input: NewRecord): HealthRecordPayload {
   const cleanVetName = input.vet_name?.trim() || null;
   const cleanLicense = input.vet_license?.trim() || null;
   const vetDisplay =
@@ -147,8 +139,7 @@ export async function insertRecord(
       ? `${cleanVetName} (MP ${cleanLicense})`
       : cleanVetName ?? (cleanLicense ? `MP ${cleanLicense}` : null);
 
-  const payload: HealthRecordInsert = {
-    pet_id: pet.id,
+  return {
     record_type: mapRecordType(input.type),
     title: input.title,
     product_batch: input.batch,
@@ -158,12 +149,78 @@ export async function insertRecord(
     vet_name: vetDisplay,
     clinic_name: input.clinic_name?.trim() ? input.clinic_name.trim() : null,
   };
+}
+
+export async function insertRecord(
+  slug: string,
+  input: NewRecord,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const client = db();
+  const { data: pet } = await client.from("pets").select("id").eq("qr_slug", slug).maybeSingle();
+  if (!pet) return { ok: false, error: "No encontramos esa mascota." };
+
+  const payload = {
+    pet_id: pet.id,
+    ...buildRecordPayload(input),
+  };
 
   // Mantiene compatibilidad hasta regenerar src/integrations/supabase/types.ts desde Supabase.
   const { error } = await client.from("health_records").insert(payload as never);
   if (error) {
     console.error(error);
     return { ok: false, error: `Error: ${error.message} (${error.code})` };
+  }
+  return { ok: true };
+}
+
+export async function updateRecord(
+  slug: string,
+  recordId: string,
+  input: NewRecord,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const client = db();
+  const { data: pet } = await client.from("pets").select("id").eq("qr_slug", slug).maybeSingle();
+  if (!pet) return { ok: false, error: "No encontramos esa mascota." };
+
+  const payload = buildRecordPayload(input);
+  const { data, error } = await client
+    .from("health_records")
+    .update(payload as never)
+    .eq("id", recordId)
+    .eq("pet_id", pet.id)
+    .select("id");
+
+  if (error) {
+    console.error(error);
+    return { ok: false, error: `Error: ${error.message} (${error.code})` };
+  }
+  if (!data || data.length === 0) {
+    return { ok: false, error: "No encontramos ese registro para modificar." };
+  }
+  return { ok: true };
+}
+
+export async function deleteRecord(
+  slug: string,
+  recordId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const client = db();
+  const { data: pet } = await client.from("pets").select("id").eq("qr_slug", slug).maybeSingle();
+  if (!pet) return { ok: false, error: "No encontramos esa mascota." };
+
+  const { data, error } = await client
+    .from("health_records")
+    .delete()
+    .eq("id", recordId)
+    .eq("pet_id", pet.id)
+    .select("id");
+
+  if (error) {
+    console.error(error);
+    return { ok: false, error: `Error: ${error.message} (${error.code})` };
+  }
+  if (!data || data.length === 0) {
+    return { ok: false, error: "No encontramos ese registro para borrar." };
   }
   return { ok: true };
 }

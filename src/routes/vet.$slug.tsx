@@ -5,11 +5,13 @@ import {
   Copy,
   ExternalLink,
   FileText,
+  Lock,
   Pencil,
   Plus,
   Printer,
   Trash2,
   TriangleAlert,
+  Unlock,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -175,6 +177,7 @@ function PetFile() {
   const link = usePublicLink(slug);
 
   const [activeTab, setActiveTab] = useState<FilterTab>("all");
+  const [editMode, setEditMode] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [certOpen, setCertOpen] = useState(false);
   const [editing, setEditing] = useState<EditableRecord | null>(null);
@@ -347,11 +350,29 @@ function PetFile() {
           </section>
 
           <section className="mt-6" aria-labelledby="records-title">
-            <h2 id="records-title" className="text-sm font-extrabold tracking-wide uppercase">
-              Historial clínico
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="records-title" className="text-sm font-extrabold tracking-wide uppercase">
+                Historial clínico
+              </h2>
+              {records.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setEditMode((prev) => !prev)}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-extrabold transition-colors ${
+                    editMode
+                      ? "border-primary bg-primary-soft text-primary-deep"
+                      : "border-border bg-card text-muted-foreground"
+                  }`}
+                >
+                  {editMode ? <Unlock className="size-3.5" /> : <Lock className="size-3.5" />}
+                  {editMode ? "Salir de edición" : "Modo edición"}
+                </button>
+              ) : null}
+            </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              Podés filtrar por categoría, editar o borrar registros desde el perfil veterinario.
+              {editMode
+                ? "Modo edición activo: podés editar o borrar registros."
+                : "Vista de solo lectura. Activá «Modo edición» para modificar o borrar registros."}
             </p>
 
             {records.length > 0 ? (
@@ -453,38 +474,40 @@ function PetFile() {
                             "Sin firma registrada"
                           )}
                         </p>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openEdit({
-                                id: r.id,
-                                typeLabel: resolveRecordTypeOption(rawType),
-                                title: r.title ?? "",
-                                batch: batchValue ?? "",
-                                applied_on: appliedDate,
-                                next_due: nextDueDate ?? "",
-                                notes: r.notes ?? "",
-                                vet_name: parsedVet.name,
-                                vet_license: parsedVet.license,
-                              })
-                            }
-                            disabled={isDeleting}
-                            className="inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-bold text-primary-deep"
-                          >
-                            <Pencil className="size-3.5" />
-                            Editar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => confirmDelete(r.id, r.title ?? "este registro")}
-                            disabled={isDeleting}
-                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-destructive/30 px-2.5 text-xs font-bold text-destructive"
-                          >
-                            <Trash2 className="size-3.5" />
-                            {isDeleting ? "Borrando…" : "Borrar"}
-                          </button>
-                        </div>
+                        {editMode ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openEdit({
+                                  id: r.id,
+                                  typeLabel: resolveRecordTypeOption(rawType),
+                                  title: r.title ?? "",
+                                  batch: batchValue ?? "",
+                                  applied_on: appliedDate,
+                                  next_due: nextDueDate ?? "",
+                                  notes: r.notes ?? "",
+                                  vet_name: parsedVet.name,
+                                  vet_license: parsedVet.license,
+                                })
+                              }
+                              disabled={isDeleting}
+                              className="inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-bold text-primary-deep"
+                            >
+                              <Pencil className="size-3.5" />
+                              Editar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => confirmDelete(r.id, r.title ?? "este registro")}
+                              disabled={isDeleting}
+                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-destructive/30 px-2.5 text-xs font-bold text-destructive"
+                            >
+                              <Trash2 className="size-3.5" />
+                              {isDeleting ? "Borrando…" : "Borrar"}
+                            </button>
+                          </div>
+                        ) : null}
                       </div>
                     </li>
                   );

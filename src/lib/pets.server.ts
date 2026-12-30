@@ -240,3 +240,19 @@ export async function updateLost(
   }
   return { ok: true };
 }
+
+export async function updatePetPhoto(
+  slug: string,
+  photoUrl: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { data, error } = await db()
+    .from("pets")
+    .update({ photo_url: photoUrl } as never)
+    .eq("qr_slug", slug)
+    .select("qr_slug");
+  if (error || !data || data.length === 0) {
+    if (error) console.error(error);
+    return { ok: false, error: "No se pudo actualizar la foto. Probá de nuevo." };
+  }
+  return { ok: true };
+}

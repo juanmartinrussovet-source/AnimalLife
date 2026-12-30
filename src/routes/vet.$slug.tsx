@@ -12,7 +12,7 @@ import {
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { BottomBar, Page, PanelHeader } from "@/components/brand";
-import { FormField, formText } from "@/components/form-bits";
+import { FormField } from "@/components/form-bits";
 import { Fact, PetPhoto, PetQr, formatMicrochip, usePublicLink } from "@/components/pet-bits";
 import { PetNotFound, RouteError } from "@/components/route-states";
 import {
@@ -37,6 +37,67 @@ const RECORD_TYPE_LABELS: Record<string, string> = {
   consultation: "Consulta",
   travel_cert: "Certificado de viaje",
 };
+
+type FilterTab = "all" | "vaccine" | "deworming" | "consultation" | "surgery" | "travel_cert";
+
+const FILTER_TABS: { key: FilterTab; label: string }[] = [
+  { key: "all", label: "Todos" },
+  { key: "vaccine", label: "Vacunas" },
+  { key: "deworming", label: "Desparasit." },
+  { key: "consultation", label: "Consultas" },
+  { key: "surgery", label: "Cirugías" },
+  { key: "travel_cert", label: "Certificados" },
+];
+
+type RecordCategory = Exclude<FilterTab, "all">;
+
+function normalizeCategory(rawType: string): RecordCategory {
+  const n = rawType.trim().toLowerCase();
+  if (n.startsWith("vacun") || n === "vaccine") return "vaccine";
+  if (n.startsWith("despar") || n.startsWith("antipar") || n === "deworming") return "deworming";
+  if (n.startsWith("cirug") || n === "surgery") return "surgery";
+  if (n.startsWith("cert") || n === "travel_cert") return "travel_cert";
+  return "consultation";
+}
+
+function getDateLabels(rawType: string): {
+  dateLabel: string;
+  nextLabel: string;
+  nextCardLabel: string;
+  batchLabel: string;
+} {
+  const cat = normalizeCategory(rawType);
+  if (cat === "consultation") {
+    return {
+      dateLabel: "Fecha de la consulta",
+      nextLabel: "Próxima consulta (opcional)",
+      nextCardLabel: "Próxima consulta",
+      batchLabel: "Fármaco / Indicaciones (opcional)",
+    };
+  }
+  if (cat === "surgery") {
+    return {
+      dateLabel: "Fecha de la cirugía",
+      nextLabel: "Control / Próxima cita (opcional)",
+      nextCardLabel: "Próximo control",
+      batchLabel: "Protocolo / Lote (opcional)",
+    };
+  }
+  if (cat === "travel_cert") {
+    return {
+      dateLabel: "Fecha de emisión",
+      nextLabel: "Vencimiento (opcional)",
+      nextCardLabel: "Vencimiento",
+      batchLabel: "N° de certificado (opcional)",
+    };
+  }
+  return {
+    dateLabel: "Fecha de aplicación",
+    nextLabel: "Próximo vencimiento",
+    nextCardLabel: "Próximo vencimiento",
+    batchLabel: "Lote / Marca",
+  };
+}
 
 type EditableRecord = {
   id: string;
@@ -111,6 +172,7 @@ function PetFile() {
   const { pet, records, today } = data;
   const link = usePublicLink(slug);
 
+  const [activeTab, setActiveTab] = useState<FilterTab>("all");
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<EditableRecord | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -162,6 +224,39 @@ function PetFile() {
       toast.error("No se pudo copiar. Mantené apretado el enlace para copiarlo.");
     }
   }
+
+  const counts: Record<FilterTab, number> = {
+    all: records.length,
+    vaccine: 0,
+    deworming: 0,
+    consultation: 0,
+    surgery: 0,
+    travel_cert: 0,
+  };
+
+  const normalizedRecords = records.map((r) => {
+    const rec = r as typeof r & {
+      record_type?: string | null;
+      product_batch?: string | null;
+      administered_at?: string | null;
+      next_due_date?: string | null;
+      clinic_name?: string | null;
+    };
+    const rawType = rec.record_type ?? rec.type ?? "";
+    const category = normalizeCategory(rawType);
+    counts[category] += 1;
+    return {
+      r,
+      rec,
+      rawType,
+      category,
+    };
+  });
+
+  const visibleRecords =
+    activeTab === "all"
+      ? normalizedRecords
+      : normalizedRecords.filter((item) => item.category === activeTab);
 
   return (
     <div className="min-h-screen bg-background">
@@ -238,33 +333,67 @@ function PetFile() {
 
         <section className="mt-6" aria-labelledby="records-title">
           <h2 id="records-title" className="text-sm font-extrabold tracking-wide uppercase">
-            Registros sanitarios
+            Historial clínico
           </h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Podés editar o borrar registros desde el perfil veterinario.
+            Podés filtrar por categoría, editar o borrar registros desde el perfil veterinario.
           </p>
+
+          {records.length > 0 ? (
+            <div
+              className="mt-3 flex gap-1.5 overflow-x-auto pb-1"
+              role="tablist"
+              aria-label="Filtrar historial por categoría"
+            >
+              {FILTER_TABS.map((tab) => {
+                const count = counts[tab.key];
+                const isActive = activeTab === tab.key;
+                if (tab.key !== "all" && count === 0) return null;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setActiveTab(tab.key)}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-extrabold transition-colors ${
+                      isActive
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-card text-muted-foreground"
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none ${
+                        isActive ? "bg-primary-foreground/20 text-primary-foreground" : "bg-muted text-foreground"
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
 
           {records.length === 0 ? (
             <p className="mt-3 rounded-2xl border border-dashed p-5 text-center text-sm text-muted-foreground">
               Todavía no hay registros. Cargá el primero con el botón de abajo.
             </p>
+          ) : visibleRecords.length === 0 ? (
+            <p className="mt-3 rounded-2xl border border-dashed p-5 text-center text-sm text-muted-foreground">
+              No hay registros en esta categoría.
+            </p>
           ) : (
             <ul className="mt-3 flex flex-col gap-2">
-              {records.map((r) => {
-                const rec = r as typeof r & {
-                  record_type?: string | null;
-                  product_batch?: string | null;
-                  administered_at?: string | null;
-                  next_due_date?: string | null;
-                  clinic_name?: string | null;
-                };
-                const rawType = rec.record_type ?? rec.type ?? "";
+              {visibleRecords.map(({ r, rec, rawType }) => {
                 const displayType = RECORD_TYPE_LABELS[rawType] ?? rawType;
                 const appliedDate = rec.administered_at ?? rec.applied_on ?? "";
                 const batchValue = rec.product_batch ?? rec.batch ?? null;
                 const nextDueDate = rec.next_due_date ?? rec.next_due ?? null;
                 const parsedVet = parseVetSignature(r.vet_name);
                 const isDeleting = deletingId === r.id && deleteMutation.isPending;
+                const labels = getDateLabels(rawType);
 
                 return (
                   <li key={r.id} className="rounded-2xl border bg-card p-4">
@@ -280,13 +409,15 @@ function PetFile() {
                       </p>
                     </div>
                     {batchValue ? (
-                      <p className="mt-1 text-sm text-muted-foreground">Lote/Marca: {batchValue}</p>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        {labels.batchLabel.replace(" (opcional)", "")}: {batchValue}
+                      </p>
                     ) : null}
                     {nextDueDate ? (
                       <p
                         className={`mt-1 text-sm font-bold ${nextDueDate < today ? "text-destructive" : "text-primary-deep"}`}
                       >
-                        Próximo vencimiento: {formatDate(nextDueDate)}
+                        {labels.nextCardLabel}: {formatDate(nextDueDate)}
                       </p>
                     ) : null}
                     {r.notes ? <p className="mt-1 text-sm break-words">{r.notes}</p> : null}
@@ -418,6 +549,8 @@ function RecordSheet({
   const [notes, setNotes] = useState("");
   const [vetName, setVetName] = useState("");
   const [vetLicense, setVetLicense] = useState("");
+
+  const labels = getDateLabels(recordType);
 
   useEffect(() => {
     if (!open) return;
@@ -556,7 +689,7 @@ function RecordSheet({
               className="field"
             />
           </FormField>
-          <FormField label="Lote/Marca">
+          <FormField label={labels.batchLabel}>
             <input
               name="batch"
               maxLength={100}
@@ -567,7 +700,7 @@ function RecordSheet({
             />
           </FormField>
           <div className="grid grid-cols-2 gap-3">
-            <FormField label="Fecha de aplicación">
+            <FormField label={labels.dateLabel}>
               <input
                 name="applied_on"
                 type="date"
@@ -577,7 +710,7 @@ function RecordSheet({
                 className="field"
               />
             </FormField>
-            <FormField label="Próximo vencimiento">
+            <FormField label={labels.nextLabel}>
               <input
                 name="next_due"
                 type="date"

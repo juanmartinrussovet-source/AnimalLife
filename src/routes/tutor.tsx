@@ -221,7 +221,19 @@ function PetCard({ slug }: { slug: string }) {
   }
 
   const lost = mutation.isPending ? mutation.variables.isLost : pet.is_lost;
-  const upcoming = upcomingDueDates(records, today);
+
+  const normalizedRecords = records.map((r: any) => ({
+    ...r,
+    type:
+      r.type === "Vacuna" || r.record_type === "vaccine" || r.record_type === "Vacuna"
+        ? "Vacuna"
+        : (r.type ?? r.record_type ?? ""),
+    title: r.title ?? "",
+    applied_on: r.applied_on ?? r.administered_at ?? "",
+    next_due: r.next_due ?? r.next_due_date ?? null,
+  }));
+
+  const upcoming = upcomingDueDates(normalizedRecords, today);
 
   return (
     <>
@@ -279,7 +291,7 @@ function PetCard({ slug }: { slug: string }) {
             <p className="mt-2 text-[11px] font-bold tracking-wide uppercase opacity-80">
               Vacuna antirrábica
             </p>
-            <p className="text-sm font-bold">{rabiesLabel(rabiesStatus(records, today))}</p>
+            <p className="text-sm font-bold">{rabiesLabel(rabiesStatus(normalizedRecords, today))}</p>
           </div>
           <PetQr link={link} size={80} />
         </div>

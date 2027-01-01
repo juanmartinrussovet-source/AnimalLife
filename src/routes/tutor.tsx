@@ -6,6 +6,7 @@ import { useServerFn } from "@tanstack/react-start";
 import {
   CalendarClock,
   Camera,
+  ClipboardList,
   ExternalLink,
   ShieldCheck,
   TriangleAlert,
@@ -54,6 +55,18 @@ function fileExtension(file: File): string {
   if (byName) return byName;
   const byType = file.type.split("/")[1]?.toLowerCase().replace(/[^a-z0-9]/g, "");
   return byType || "jpg";
+}
+
+const RECORD_TYPE_LABELS: Record<string, string> = {
+  vaccine: "Vacuna",
+  deworming: "Desparasitación",
+  surgery: "Cirugía",
+  consultation: "Consulta",
+  travel_cert: "Certificado de viaje",
+};
+
+function recordTypeLabel(type: string): string {
+  return RECORD_TYPE_LABELS[type] ?? type;
 }
 
 export const Route = createFileRoute("/tutor")({
@@ -349,7 +362,7 @@ function PetCard({ slug }: { slug: string }) {
               >
                 <div className="min-w-0">
                   <p className="truncate text-base font-extrabold">{record.title}</p>
-                  <p className="text-sm text-muted-foreground">{record.type}</p>
+                  <p className="text-sm text-muted-foreground">{recordTypeLabel(record.record_type)}</p>
                 </div>
                 <div className="shrink-0 text-right">
                   <p
@@ -365,6 +378,62 @@ function PetCard({ slug }: { slug: string }) {
                 </div>
               </li>
             ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="mt-6" aria-labelledby="history-title">
+        <h2
+          id="history-title"
+          className="flex items-center gap-2 text-sm font-extrabold tracking-wide uppercase"
+        >
+          <ClipboardList className="size-4" />
+          Historial de vacunas y registros
+        </h2>
+        {records.length === 0 ? (
+          <p className="mt-3 rounded-2xl border border-dashed p-5 text-center text-sm text-muted-foreground">
+            Todavía no hay registros sanitarios cargados.
+          </p>
+        ) : (
+          <ul className="mt-3 flex flex-col gap-2">
+            {records.map((rec) => {
+              const isOverdue = Boolean(rec.next_due_date && rec.next_due_date < today);
+              return (
+                <li key={rec.id} className="rounded-2xl border bg-card p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-base font-extrabold">{rec.title}</p>
+                      <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                        {recordTypeLabel(rec.record_type)} · Aplicada {formatDate(rec.administered_at)}
+                      </p>
+                    </div>
+                    {rec.next_due_date ? (
+                      <span
+                        className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${
+                          isOverdue
+                            ? "bg-destructive/15 text-destructive"
+                            : "bg-primary/15 text-primary-deep"
+                        }`}
+                      >
+                        {isOverdue ? "Vencida" : `Vence ${formatDate(rec.next_due_date)}`}
+                      </span>
+                    ) : null}
+                  </div>
+                  {rec.product_batch || rec.vet_name || rec.clinic_name ? (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {[
+                        rec.product_batch ? `Lote ${rec.product_batch}` : null,
+                        rec.vet_name,
+                        rec.clinic_name,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  ) : null}
+                  {rec.notes ? <p className="mt-1.5 text-sm">{rec.notes}</p> : null}
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

@@ -231,12 +231,15 @@ export async function updateLost(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const { data, error } = await db()
     .from("pets")
-    .update({ is_lost: isLost, lost_since: isLost ? new Date().toISOString() : null })
+    .update({ is_lost: isLost } as never)
     .eq("qr_slug", slug)
     .select("qr_slug");
-  if (error || data.length === 0) {
-    if (error) console.error(error);
-    return { ok: false, error: "No se pudo cambiar el estado. Probá de nuevo." };
+  if (error) {
+    console.error(error);
+    return { ok: false, error: `Error: ${error.message} (${error.code})` };
+  }
+  if (!data || data.length === 0) {
+    return { ok: false, error: "No se encontró la mascota para actualizar." };
   }
   return { ok: true };
 }

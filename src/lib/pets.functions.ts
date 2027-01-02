@@ -12,6 +12,7 @@ import {
 } from "./pet-rules";
 import {
   deleteRecord,
+  fetchFeedPets,
   fetchPetWithRecords,
   fetchPets,
   insertPet,
@@ -49,8 +50,7 @@ export const listPets = createServerFn({ method: "GET" }).handler(async (ctx: un
 });
 
 export const listLostPets = createServerFn({ method: "GET" }).handler(async () => {
-  const pets = await fetchPets("");
-  return pets.filter((pet) => Boolean((pet as { is_lost?: boolean }).is_lost));
+  return fetchFeedPets();
 });
 
 export const getPet = createServerFn({ method: "GET" }).handler(async (ctx: unknown) => {

@@ -48,6 +48,11 @@ export const listPets = createServerFn({ method: "GET" }).handler(async (ctx: un
   return fetchPets(parsed.q);
 });
 
+export const listLostPets = createServerFn({ method: "GET" }).handler(async () => {
+  const pets = await fetchPets("");
+  return pets.filter((pet) => Boolean((pet as { is_lost?: boolean }).is_lost));
+});
+
 export const getPet = createServerFn({ method: "GET" }).handler(async (ctx: unknown) => {
   const raw =
     ctx && typeof ctx === "object" && "data" in ctx

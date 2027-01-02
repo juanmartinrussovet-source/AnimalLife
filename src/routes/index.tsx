@@ -62,14 +62,14 @@ function Index() {
             </span>
             <ChevronRight className="size-5 text-muted-foreground" />
           </Link>
-          <Link to="/p/$slug" params={{ slug: "rocco-7k2m9x" }} className={cardClass}>
+          <Link to="/perdidos" className={cardClass}>
             <span className={iconClass}>
               <QrCode className="size-6" />
             </span>
             <span className="min-w-0">
-              <span className="block font-bold">Vista pública de ejemplo</span>
+              <span className="block font-bold">Perdidos y rescatados</span>
               <span className="block text-sm text-muted-foreground">
-                Lo que ve quien escanea la chapita de Rocco.
+                Tablero público de mascotas perdidas y reencuentros.
               </span>
             </span>
             <ChevronRight className="size-5 text-muted-foreground" />

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
+import { AppNav } from "@/components/app-nav";
 import { Page, PanelHeader } from "@/components/brand";
 import { PetPhoto, PetQr, formatMicrochip, usePublicLink } from "@/components/pet-bits";
 import { PetNotFound, RouteError } from "@/components/route-states";
@@ -108,6 +109,9 @@ function TutorPanel() {
     <div className="min-h-screen bg-background">
       <PanelHeader title="Tutor" back={{ to: "/", label: "Volver al inicio" }} />
       <Page>
+        <div className="mb-4">
+          <AppNav active="tutor" />
+        </div>
         {pets.length > 1 ? (
           <nav className="mb-4 flex gap-2 overflow-x-auto pb-1" aria-label="Mis mascotas">
             {pets.map((p) => (

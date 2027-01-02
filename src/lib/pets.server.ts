@@ -2,7 +2,9 @@ import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { makeSlug, parsePetSearch } from "./pet-rules";
 
-export type PetRow = Database["public"]["Tables"]["pets"]["Row"];
+export type PetRow = Database["public"]["Tables"]["pets"]["Row"] & {
+  recovered_at?: string | null;
+};
 export type RecordRow = Database["public"]["Tables"]["health_records"]["Row"];
 
 function db() {
@@ -33,6 +35,30 @@ export async function fetchPets(q: string): Promise<PetRow[]> {
   return data;
 }
 
+export async function fetchFeedPets(): Promise<PetRow[]> {
+  const client = db();
+  const { data, error } = await client
+    .from("pets")
+    .select("*")
+    .or("is_lost.eq.true,recovered_at.not.is.null")
+    .order("is_lost", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(100);
+
+  if (!error) return (data ?? []) as PetRow[];
+
+  // Fallback seguro antes de correr la migración de recovered_at en Supabase.
+  const { data: fallbackData, error: fallbackError } = await client
+    .from("pets")
+    .select("*")
+    .eq("is_lost", true)
+    .order("created_at", { ascending: false })
+    .limit(100);
+
+  if (fallbackError) throw new Error(fallbackError.message);
+  return (fallbackData ?? []) as PetRow[];
+}
+
 export async function fetchPetWithRecords(
   slug: string,
 ): Promise<{ pet: PetRow; records: RecordRow[] } | null> {
@@ -47,11 +73,11 @@ export async function fetchPetWithRecords(
     .order("administered_at", { ascending: false })
     .order("created_at", { ascending: false });
   if (recordsError) throw new Error(recordsError.message);
-  return { pet, records };
+  return { pet: pet as PetRow, records };
 }
 
 export type NewPet = Pick<
-  PetRow,
+  Database["public"]["Tables"]["pets"]["Row"],
   | "microchip"
   | "name"
   | "species"
@@ -229,11 +255,34 @@ export async function updateLost(
   slug: string,
   isLost: boolean,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const { data, error } = await db()
+  const client = db();
+  const nextValues = isLost
+    ? { is_lost: true, recovered_at: null }
+    : { is_lost: false, recovered_at: new Date().toISOString() };
+
+  const { data, error } = await client
     .from("pets")
-    .update({ is_lost: isLost } as never)
+    .update(nextValues as never)
     .eq("qr_slug", slug)
     .select("qr_slug");
+
+  if (error && error.code === "42703") {
+    // Fallback si la columna recovered_at todavía no existe en Supabase.
+    const { data: fallbackData, error: fallbackError } = await client
+      .from("pets")
+      .update({ is_lost: isLost } as never)
+      .eq("qr_slug", slug)
+      .select("qr_slug");
+    if (fallbackError) {
+      console.error(fallbackError);
+      return { ok: false, error: `Error: ${fallbackError.message} (${fallbackError.code})` };
+    }
+    if (!fallbackData || fallbackData.length === 0) {
+      return { ok: false, error: "No se encontró la mascota para actualizar." };
+    }
+    return { ok: true };
+  }
+
   if (error) {
     console.error(error);
     return { ok: false, error: `Error: ${error.message} (${error.code})` };

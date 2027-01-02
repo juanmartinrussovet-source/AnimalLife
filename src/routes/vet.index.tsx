@@ -5,6 +5,7 @@ import { ChevronRight, Plus, Search, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
+import { AppNav } from "@/components/app-nav";
 import { BottomBar, Page, PanelHeader } from "@/components/brand";
 import { FormField, formText } from "@/components/form-bits";
 import { PetPhoto, formatMicrochip } from "@/components/pet-bits";
@@ -65,6 +66,9 @@ function VetPanel() {
     <div className="min-h-screen bg-background">
       <PanelHeader title="Veterinario" back={{ to: "/", label: "Volver al inicio" }} />
       <Page withBar>
+        <div className="mb-4">
+          <AppNav active="vet" />
+        </div>
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted-foreground" />
           <input
